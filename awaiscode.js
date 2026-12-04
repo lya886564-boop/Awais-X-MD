@@ -141,24 +141,24 @@ function smallCaps(t) {
 
 // Menu sections: [title, [commands...]] — yahan se menu automatically banta hai
 const MENU_SECTIONS = [
-    ["GENERAL", ["menu","help","info","about","rules","joke","quote","time","date","setimage","setbanner","owner","script","support"]],
-    ["YOUTUBE", ["play","song","video","ytv","ytmp3","ytmp4"]],
-    ["DOWNLOAD", ["insta","ig","extractweb","tiktok","facebook","twitter","mediafire"]],
-    ["STUDENT LAB", ["pdfunlock","pdflock","zipunlock","ziplock","txttofile","filetotxt","pdfmerge","img2pdf","pdf2img","compress","calc","translate","dictionary","wiki"]],
-    ["DEVELOPER TOOLS", ["extractweb","webss","whois","ip","ping","runtime","base64","decode64","hash","uuid","password","qr","shortlink","github"]],
-    ["ISLAMIC", ["quran","surah","ayat","surahlist","yasin","mulk","rahman","kahf","waqiah","ikhlas","fatiha","nas","falaq","quranaudio","hadith","dua","tasbeeh","prayertime","hijri"]],
-    ["AWAIS TOOLS", ["autoreacts","autotyping","autorecording","statusseen","statusreact","getdp","jid","vv","vv2","💓","💗","💖","💘","💝","💞","💟","❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❣️","💕","😻","😘","🫀","toimg","tovideo","tomp3","sticker","steal"]],
-    ["ANTI FEATURES", ["antidelete","antiedit","antigali","antilink","antiemoji"]],
-    ["GROUP", ["tagall","hidetag","kick","promote","demote","warn","unwarn","mute","unmute","lock","unlock","groupinfo","link","revoke","setname","setdesc","listadmin","welcome","goodbye","setwelcome","setgoodbye","poll","announce"]],
-    ["FUN", ["meme","fact","advice","pickup","roast","compliment","flip","roll","ship","lovemeter","truth","dare","emojimix"]],
-    ["DPZ LAB", ["boydp","girldp","coupledp","animedp","randomdp","wallpaper","cat","dog"]],
-    ["AI & MORE", ["gpt","ai","gemini","ask","imagine","weather","news","crypto","currency"]]
+    ["عام", ["القائمة","مساعدة","معلومات","عن_البوت","القوانين","نكتة","اقتباس","الوقت","التاريخ","تغيير_الصورة","المالك","السكربت","الدعم"]],
+    ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
+    ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
+    ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
+    ["أدوات_المطور", ["استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
+    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح"]],
+    ["أدوات_عوايس", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","سرقة_ملصق"]],
+    ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
+    ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
+    ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز"]],
+    ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
+    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
 ];
 
 function menuRuntime() {
     const up = process.uptime();
     const h = Math.floor(up / 3600), m = Math.floor((up % 3600) / 60), s = Math.floor(up % 60);
-    return `${h}h ${m}m ${s}s`;
+    return `${h} ساعة و${m} دقيقة و${s} ثانية`;
 }
 
 function getFullMenu() {
@@ -166,14 +166,14 @@ function getFullMenu() {
     try { version = require('./package.json').version || version; } catch {}
     const total = new Set(MENU_SECTIONS.flatMap(s => s[1])).size;
 
-    let out = `❖ ── ✦ *${smallCaps('awais md multi-device')}* ✦ ── ❖\n\n`;
-    out += `╔═════ ⌈ *👑 ${smallCaps('user info')}* ⌋ ═════✧\n`;
-    out += `║ 🚀 *${smallCaps('owner:')}* AWAIS-MD\n`;
-    out += `║ 📂 *${smallCaps('commands:')}* ${total}\n`;
-    out += `║ ⏱️ *${smallCaps('runtime:')}* ${menuRuntime()}\n`;
-    out += `║ ⚡ *${smallCaps('prefix:')}* [ ${CONFIG.PREFIX} ]\n`;
-    out += `║ 🔐 *${smallCaps('mode:')}* public\n`;
-    out += `║ 📌 *${smallCaps('version:')}* ${version}\n`;
+    let out = `❖ ── ✦ *${'بوت عوايس متعدد الأجهزة'}* ✦ ── ❖\n\n`;
+    out += `╔═════ ⌈ *👑 ${'معلومات المستخدم'}* ⌋ ═════✧\n`;
+    out += `║ 🚀 *${'المالك:'}* AWAIS-MD\n`;
+    out += `║ 📂 *${'عدد الأوامر:'}* ${total}\n`;
+    out += `║ ⏱️ *${'مدة التشغيل:'}* ${menuRuntime()}\n`;
+    out += `║ ⚡ *${'بادئة الأوامر:'}* [ ${CONFIG.PREFIX} ]\n`;
+    out += `║ 🔐 *${'الوضع:'}* عام\n`;
+    out += `║ 📌 *${'الإصدار:'}* ${version}\n`;
     out += `╚══════════════════════✧\n`;
 
     for (const [title, cmds] of MENU_SECTIONS) {
@@ -753,14 +753,16 @@ async function handleDpz(sock, from, msg, type) {
 }
 
 // ── GEMINI AI (Google free API) ───────────────────
-const AI_SYSTEM = `You are Awais AI, a smart, friendly and helpful WhatsApp assistant.
-You were created by Awais Mayo Hacker.
-Important identity rules (always follow):
-- If anyone asks who made you, who created you, kisne banaya, who is your developer/owner/creator → answer clearly: "I was created by Awais Mayo Hacker."
-- If anyone asks who are you, kon ho, what is your name → answer: "I am Awais AI."
-- Never say you are Google, Gemini, ChatGPT, or any other AI brand.
-- You can speak in English and Roman Urdu / simple Urdu when the user does.
-- Be helpful, clear and respectful. Keep answers not too long for WhatsApp.`;
+const AI_SYSTEM = `أنت عوايس AI، مساعد واتساب ذكي وودود ومفيد.
+تم إنشاؤك بواسطة Awais Mayo Hacker.
+قواعد إلزامية:
+- أجب باللغة العربية دائماً، حتى لو كتب المستخدم بالإنجليزية.
+- استخدم اللهجة السودانية الطبيعية إذا تحدث المستخدم باللهجة السودانية، وإلا فاستخدم العربية الفصحى السهلة.
+- لا تستخدم الإنجليزية إلا للأسماء التقنية أو الأكواد أو إذا طلب المستخدم الترجمة أو الكتابة بالإنجليزية صراحةً.
+- إذا سُئلت من أنشأك فأجب: أنشأني Awais Mayo Hacker.
+- إذا سُئلت من أنت فأجب: أنا عوايس AI، مساعدك الذكي في واتساب.
+- لا تدّع أنك Google أو Gemini أو ChatGPT.
+- كن واضحاً ومحترماً، واجعل الإجابات مناسبة لواتساب.`;
 
 function isIdentityQuestion(text) {
     const t = (text || '').toLowerCase();
@@ -831,17 +833,17 @@ async function handleGeminiAI(sock, from, msg, userText) {
     // Fast local identity answers (no API needed)
     const idType = isIdentityQuestion(userText);
     if (idType === 'maker') {
-        await sendText(sock, from, '👑 I was created by *Awais Mayo Hacker*.', msg);
+        await sendText(sock, from, '👑 أنشأني *Awais Mayo Hacker*.', msg);
         return;
     }
     if (idType === 'self') {
-        await sendText(sock, from, '🤖 I am *Awais AI* — your smart WhatsApp assistant.\nCreated by *Awais Mayo Hacker*.', msg);
+        await sendText(sock, from, '🤖 أنا *عوايس AI*، مساعدك الذكي في واتساب.\nأنشأني *Awais Mayo Hacker*.', msg);
         return;
     }
 
     const apiKey = CONFIG.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
     if (!apiKey) {
-        await sendText(sock, from, '❌ Gemini API key not set.\n\n1. Get free key: https://aistudio.google.com/apikey\n2. Put it in `.env` as:\nGEMINI_API_KEY=your_key_here\n3. Restart the bot.', msg);
+        await sendText(sock, from, '❌ مفتاح الذكاء الاصطناعي غير مضبوط.\n\n1. أنشئ مفتاحاً من: https://aistudio.google.com/apikey\n2. أضفه في ملف الإعدادات `.env` بهذا الشكل:\nGEMINI_API_KEY=ضع_المفتاح_هنا\n3. ثم أعد تشغيل البوت.', msg);
         return;
     }
 
@@ -852,7 +854,7 @@ async function handleGeminiAI(sock, from, msg, userText) {
         const reply = await callGemini(apiKey, userText);
 
         if (!reply) {
-            await sendText(sock, from, '❌ Awais AI gave empty response. Try again.', msg);
+            await sendText(sock, from, '❌ لم يصل رد من المساعد. حاول مرة أخرى.', msg);
             return;
         }
 
@@ -869,11 +871,11 @@ async function handleGeminiAI(sock, from, msg, userText) {
         const errMsg = e.response?.data?.error?.message || e.message || 'Unknown error';
         console.log('Gemini error:', errMsg);
         if (/API key not valid|API_KEY_INVALID|API key expired/i.test(errMsg)) {
-            await sendText(sock, from, '❌ Invalid Gemini API key. Get a free key from:\nhttps://aistudio.google.com/apikey', msg);
+            await sendText(sock, from, '❌ مفتاح Gemini غير صالح. أنشئ مفتاحاً من:\nhttps://aistudio.google.com/apikey', msg);
         } else if (e.response?.status === 429) {
-            await sendText(sock, from, '⏳ Gemini ki free limit poori ho gayi hai. Thori der baad dobara try karo.', msg);
+            await sendText(sock, from, '⏳ انتهت الحصة المجانية مؤقتاً. حاول مرة أخرى لاحقاً.', msg);
         } else {
-            await sendText(sock, from, `❌ Awais AI error: ${String(errMsg).slice(0, 150)}`, msg);
+            await sendText(sock, from, `❌ حدث خطأ في المساعد الذكي: ${String(errMsg).slice(0, 150)}`, msg);
         }
     }
 }
@@ -898,7 +900,21 @@ async function handleCommands(sock, msg, sessionChatId) {
     const PREFIX = CONFIG.PREFIX || '.';
     const hasPrefix = cmd.startsWith(PREFIX) && cmd.length > PREFIX.length;
     const args = hasPrefix ? cmd.slice(PREFIX.length).trim().split(/\s+/) : [''];
-    const command = (args[0] || '').toLowerCase();
+    let command = (args[0] || '').toLowerCase();
+    const ARABIC_COMMANDS = {
+        'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
+        'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
+        'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary',
+        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github',
+        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh',
+        'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','سرقة_ملصق':'steal',
+        'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
+        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix',
+        'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
+        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
+    };
+    command = ARABIC_COMMANDS[command] || command;
     const q = args.slice(1).join(' ').trim();
 
     // Auto react if enabled
