@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: awais-x-md
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node index.js --web
+    envVars:
+      - key: BOT_MODE
+        value: web
+      - key: NODE_VERSION
+        value: "20"
