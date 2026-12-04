@@ -8,6 +8,10 @@ require('dotenv').config();
 const path = require('path');
 const fs = require('fs');
 
+// Writable data base: on hosts where the app folder is read-only at runtime
+// (e.g. Hostless), set AWAIS_DATA_DIR to a writable path such as /tmp/awais-data
+const DATA_DIR = process.env.AWAIS_DATA_DIR || __dirname;
+
 const CONFIG = {
     // Telegram
     TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || '',
@@ -17,9 +21,9 @@ const CONFIG = {
 
     // Paths
     ROOT: __dirname,
-    SESSIONS_DIR: path.join(__dirname, 'sessions'),
-    TEMP_DIR: path.join(__dirname, 'temp'),
-    TMP_DIR: path.join(__dirname, 'tmp'),
+    SESSIONS_DIR: path.join(DATA_DIR, 'sessions'),
+    TEMP_DIR: path.join(DATA_DIR, 'temp'),
+    TMP_DIR: path.join(DATA_DIR, 'tmp'),
     ASSETS_DIR: path.join(__dirname, 'assets'),
     CONFIG_JSON: path.join(__dirname, 'config.json'),
     MENU_SONG: path.join(__dirname, 'awais', 'awais_audio.mp3'),
@@ -249,8 +253,7 @@ const AX = {
 };
 
 // Create required dirs (never crash the whole bot if one cannot be created)
-['sessions', 'temp', 'tmp', 'assets'].forEach(d => {
-    const p = path.join(__dirname, d);
+[CONFIG.SESSIONS_DIR, CONFIG.TEMP_DIR, CONFIG.TMP_DIR, CONFIG.ASSETS_DIR].forEach(p => {
     try { if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true }); }
     catch (e) { console.error('Cannot create folder ' + p + ': ' + e.message + ' -> check that the project folder is writable'); }
 });
