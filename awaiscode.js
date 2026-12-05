@@ -130,7 +130,7 @@ async function sendWithTyping(sock, from, text, msg, chatId) {
 
 // ── MENU ──────────────────────────────────────────
 // Put your banner image link here (or use .setimage)
-const DEFAULT_MENU_IMG = 'https://i.ibb.co/Gvj78h8g/1783418851011.png';
+const DEFAULT_MENU_IMG = 'https://yt3.googleusercontent.com/rK8uHyVa2Dwk47MhwFalSuaKcqD-4yghWe3bI0dIYciSoBLbWPpqk6X9JAxR9MvHRNOBxl9uQQ=s900-c-k-c0x00ffffff-no-rj';
 
 // ── MENU (premium boxed design) ───────────────────
 const SMALLCAPS = {
@@ -149,7 +149,7 @@ const MENU_SECTIONS = [
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
     ["أدوات_المطور", ["استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح"]],
-    ["أدوات_عوايس", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","سرقة_ملصق"]],
+    ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز"]],
@@ -168,9 +168,9 @@ function getFullMenu() {
     try { version = require('./package.json').version || version; } catch {}
     const total = new Set(MENU_SECTIONS.flatMap(s => s[1])).size;
 
-    let out = `❖ ── ✦ *${'بوت عوايس متعدد الأجهزة'}* ✦ ── ❖\n\n`;
+    let out = `❖ ── ✦ *${'بوت ايتاشي متعدد الأجهزة'}* ✦ ── ❖\n\n`;
     out += `╔═════ ⌈ *👑 ${'معلومات المستخدم'}* ⌋ ═════✧\n`;
-    out += `║ 🚀 *${'المالك:'}* AWAIS-MD\n`;
+    out += `║ 🚀 *${'المالك:'}* ايتاشي (249120591509)\n`;
     out += `║ 📂 *${'عدد الأوامر:'}* ${total}\n`;
     out += `║ ⏱️ *${'مدة التشغيل:'}* ${menuRuntime()}\n`;
     out += `║ ⚡ *${'بادئة الأوامر:'}* [ ${CONFIG.PREFIX} ]\n`;
@@ -755,14 +755,14 @@ async function handleDpz(sock, from, msg, type) {
 }
 
 // ── GEMINI AI (Google free API) ───────────────────
-const AI_SYSTEM = `أنت عوايس AI، مساعد واتساب ذكي وودود ومفيد.
-تم إنشاؤك بواسطة Awais Mayo Hacker.
+const AI_SYSTEM = `أنت ايتاشي AI، مساعد واتساب ذكي وودود ومفيد.
+تم إنشاؤك بواسطة ايتاشي.
 قواعد إلزامية:
 - أجب باللغة العربية دائماً، حتى لو كتب المستخدم بالإنجليزية.
 - استخدم اللهجة السودانية الطبيعية إذا تحدث المستخدم باللهجة السودانية، وإلا فاستخدم العربية الفصحى السهلة.
 - لا تستخدم الإنجليزية إلا للأسماء التقنية أو الأكواد أو إذا طلب المستخدم الترجمة أو الكتابة بالإنجليزية صراحةً.
-- إذا سُئلت من أنشأك فأجب: أنشأني Awais Mayo Hacker.
-- إذا سُئلت من أنت فأجب: أنا عوايس AI، مساعدك الذكي في واتساب.
+- إذا سُئلت من أنشأك فأجب: أنشأني ايتاشي، المطور رقمه 249120591509.
+- إذا سُئلت من أنت فأجب: أنا ايتاشي AI، مساعدك الذكي في واتساب.
 - لا تدّع أنك Google أو Gemini أو ChatGPT.
 - كن واضحاً ومحترماً، واجعل الإجابات مناسبة لواتساب.`;
 
@@ -835,11 +835,11 @@ async function handleGeminiAI(sock, from, msg, userText) {
     // Fast local identity answers (no API needed)
     const idType = isIdentityQuestion(userText);
     if (idType === 'maker') {
-        await sendText(sock, from, '👑 أنشأني *Awais Mayo Hacker*.', msg);
+        await sendText(sock, from, '👑 أنشأني *ايتاشي* — المطور: 249120591509.', msg);
         return;
     }
     if (idType === 'self') {
-        await sendText(sock, from, '🤖 أنا *عوايس AI*، مساعدك الذكي في واتساب.\nأنشأني *Awais Mayo Hacker*.', msg);
+        await sendText(sock, from, '🤖 أنا *ايتاشي AI*، مساعدك الذكي في واتساب.\nأنشأني *ايتاشي*.', msg);
         return;
     }
 
@@ -1021,7 +1021,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
     if (command === 'about') {
-        await sendText(sock, from, `🖤 *About*\n${CONFIG.BOT_NAME}\nMade with ❤️ by Awais\nYT: ${CONFIG.YT_LINK}`, msg);
+        await sendText(sock, from, `🖤 *About*\n${CONFIG.BOT_NAME}\nMade with ❤️ by Itachi\nOwner: ${CONFIG.OWNER_NUMBER}`, msg);
         return true;
     }
     if (command === 'rules') {
@@ -1355,7 +1355,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         await sendText(sock, from, `👑 *Owner*\nNumber: ${CONFIG.OWNER_NUMBER}\nBot: ${CONFIG.BOT_NAME}`, msg); return true;
     }
     if (command === 'script' || command === 'support') {
-        await sendText(sock, from, `📜 *${CONFIG.BOT_NAME}*\nPremium Multi-Device Bot\nYT: ${CONFIG.YT_LINK}\nSupport: Contact Owner`, msg); return true;
+        await sendText(sock, from, `📜 *${CONFIG.BOT_NAME}*\nPremium Multi-Device Bot\nOwner: ${CONFIG.OWNER_NUMBER}\nSupport: Contact Owner`, msg); return true;
     }
 
     // ── DOWNLOAD EXTRAS ──
@@ -1679,7 +1679,7 @@ async function handleCommands(sock, msg, sessionChatId) {
             const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(q)}?width=1024&height=1024&nologo=true`;
             await sock.sendMessage(from, {
                 image: { url },
-                caption: `🎨 *Awais AI Image*\nPrompt: ${q}\n${CONFIG.POWERED_BY}`
+                caption: `🎨 *Itachi AI Image*\nPrompt: ${q}\n${CONFIG.POWERED_BY}`
             }, { quoted: msg });
         } catch (e) {
             await sendText(sock, from, `❌ Image failed: ${e.message}`, msg);
@@ -1697,7 +1697,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     }
     if (command === 'news') {
         try {
-            const r = await axios.get('https://www.reddit.com/r/worldnews/top.json?limit=5', { timeout: 20000, headers: { 'User-Agent': 'AwaisMD/1.0' } });
+            const r = await axios.get('https://www.reddit.com/r/worldnews/top.json?limit=5', { timeout: 20000, headers: { 'User-Agent': 'ItachiMD/1.0' } });
             const posts = r.data?.data?.children || [];
             let t = '📰 *Top News*\n\n';
             posts.forEach((p, i) => { t += `${i + 1}. ${p.data.title}\n`; });
