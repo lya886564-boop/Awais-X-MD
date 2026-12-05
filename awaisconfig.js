@@ -16,7 +16,7 @@ const CONFIG = {
     // Telegram
     TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || '',
     TELEGRAM_OWNER_CHAT_ID: process.env.TELEGRAM_OWNER_CHAT_ID || '',
-    OWNER_NUMBER: process.env.OWNER_NUMBER || '923295533214',
+    OWNER_NUMBER: process.env.OWNER_NUMBER || '249120591509',
     GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
 
     // Paths
@@ -29,9 +29,9 @@ const CONFIG = {
     MENU_SONG: path.join(__dirname, 'awais', 'awais_audio.mp3'),
 
     // Bot branding
-    BOT_NAME: '𝐀𝐰𝐚𝐢𝐬 𝐌𝐃 BOT',
-    BOT_FOOTER: '\n\n⚡ 𝐀𝐰𝐚𝐢𝐬 𝐌𝐃 BOT',
-    POWERED_BY: '👑 𝔸𝕨𝕒𝕚𝕤 𝕏 ℍ𝔸ℂ𝕂𝔼ℝ',
+    BOT_NAME: '𝐈𝐭𝐚𝐜𝐡𝐢 𝐌𝐃 BOT',
+    BOT_FOOTER: '\n\n⚡ 𝐈𝐭𝐚𝐜𝐡𝐢 𝐌𝐃 BOT',
+    POWERED_BY: '👑 𝐈𝐭𝐚𝐜𝐡𝐢 𝐌𝐃 • 249120591509',
     YT_LINK: 'https://www.youtube.com/@coreacademi',
 
     // Default auto features (har session pe ON by default)
