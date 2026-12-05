@@ -51,7 +51,8 @@ function getSessionSettings(chatId) {
             welcomeMsg: cfg.welcomeMsg || '',
             goodbyeMsg: cfg.goodbyeMsg || '',
             botImg: '',
-            activeGroups: []
+            activeGroups: [],
+            aiChats: []
         };
         let own = {};
         try { own = JSON.parse(fs.readFileSync(settingsFile(chatId), 'utf8')) || {}; } catch { /* first start: defaults */ }
@@ -924,6 +925,8 @@ async function handleCommands(sock, msg, sessionChatId) {
     // on with .تفعيل — the list is saved per session, so it survives restarts.
     const activeGroups = Array.isArray(settings.activeGroups) ? settings.activeGroups : [];
     const groupActive = !isGroup || activeGroups.includes(from);
+    const aiChats = Array.isArray(settings.aiChats) ? settings.aiChats : [];
+    const aiOn = aiChats.includes(from);
     if (settings.autoreacts && !isFromMe && text && groupActive) {
         const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
         await react(sock, msg, emoji);
@@ -1646,6 +1649,18 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── AI & MORE (Gemini) ──
     if (command === 'gpt' || command === 'ai' || command === 'gemini' || command === 'ask') {
+        // .ai تفعيل / .ai ايقاف — always-on AI for THIS chat (owner or group admin only)
+        const aiWord = (q || '').trim().toLowerCase();
+        if (['تفعيل', 'تشغيل', 'on', 'ايقاف', 'إيقاف', 'تعطيل', 'off'].includes(aiWord)) {
+            if (isGroup && !isAdmin) return true;
+            if (!isGroup && !isFromMe) return true;
+            const turnOn = aiWord === 'تفعيل' || aiWord === 'تشغيل' || aiWord === 'on';
+            const ai = aiChats.indexOf(from);
+            if (turnOn && ai < 0) { aiChats.push(from); setSessionSetting(sessionChatId, 'aiChats', aiChats); }
+            if (!turnOn && ai >= 0) { aiChats.splice(ai, 1); setSessionSetting(sessionChatId, 'aiChats', aiChats); }
+            await sendText(sock, from, turnOn ? '🤖✅ تم تفعيل الذكاء الاصطناعي هنا.\nاكتب أي رسالة عادية وسأرد عليك بدون أوامر.\nللإيقاف اكتب: .ai ايقاف' : '🤖🔒 تم إيقاف الذكاء الاصطناعي هنا.', msg);
+            return true;
+        }
         if (!q) {
             await sendText(sock, from, '❌ Example:\n.ai Who are you?\n.gpt Explain gravity', msg);
             return true;
@@ -1735,6 +1750,11 @@ async function handleCommands(sock, msg, sessionChatId) {
         }
     }
 
+    // ── AI ALWAYS-ON: in chats switched on with .ai تفعيل, plain messages (no prefix) go to the AI ──
+    if (aiOn && !hasPrefix && !isFromMe && text) {
+        await handleGeminiAI(sock, from, msg, text);
+        return true;
+    }
     return false; // not handled
 }
 
