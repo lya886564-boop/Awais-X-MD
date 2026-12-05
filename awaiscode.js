@@ -198,8 +198,8 @@ async function ytResolve(sock, from, msg, query, mode, kind) {
 
     if (!q) {
         await reply(kind === 'audio'
-            ? (mode === 'link' ? '❌ YouTube *link* do!\n*Example:* .ytmp3 https://youtu.be/xxx' : '❌ Type the *song name*!\n*Example:* .play Tum Hi Ho')
-            : (mode === 'link' ? '❌ YouTube *link* do!\n*Example:* .ytmp4 https://youtu.be/xxx' : '❌ Type the *video name*!\n*Example:* .video Faded'));
+            ? (mode === 'link' ? '❌ أرسل *رابط* يوتيوب!\n*مثال:* .ytmp3 https://youtu.be/xxx' : '❌ اكتب *اسم الأغنية*!\n*مثال:* .play Tum Hi Ho')
+            : (mode === 'link' ? '❌ أرسل *رابط* يوتيوب!\n*مثال:* .ytmp4 https://youtu.be/xxx' : '❌ اكتب *اسم الفيديو*!\n*مثال:* .video Faded'));
         return null;
     }
 
@@ -208,11 +208,11 @@ async function ytResolve(sock, from, msg, query, mode, kind) {
         const id = yt.extractVideoId(direct);
         return { url: direct, title: '', thumb: yt.thumbnailFor(id), duration: '', seconds: 0 };
     }
-    if (mode === 'link') { await reply('❌ This is not a valid YouTube link!'); return null; }
+    if (mode === 'link') { await reply('❌ هذا ليس رابط يوتيوب صحيحاً!'); return null; }
 
     const found = await yt.search(q);
     if (!found) {
-        await reply(`❌ ${kind === 'audio' ? 'Song' : 'Video'} not found!`);
+        await reply(`❌ ${kind === 'audio' ? 'لم يتم العثور على الأغنية' : 'لم يتم العثور على الفيديو'}!`);
         return null;
     }
     return { url: found.url, title: found.title, thumb: found.thumbnail, duration: found.duration, seconds: found.seconds };
@@ -234,7 +234,7 @@ const fmtMin = s => Math.round(s / 60);
 
 async function songDownload(sock, from, msg, query, mode) {
     if (ytActive >= CONFIG.YT_MAX_ACTIVE) {
-        await sendText(sock, from, '⏳ Bot is busy, try again later.', msg);
+        await sendText(sock, from, '⏳ البوت مشغول حالياً، حاول مرة أخرى بعد قليل.', msg);
         return;
     }
     ytActive++;
@@ -244,15 +244,15 @@ async function songDownload(sock, from, msg, query, mode) {
         if (!info) return;
 
         if (info.seconds && info.seconds > yt.LIMITS.maxAudioSeconds) {
-            await sendText(sock, from, `❌ Ye audio bohat lambi hai (max ${fmtMin(yt.LIMITS.maxAudioSeconds)} min).`, msg);
+            await sendText(sock, from, `❌ هذا الصوت طويل جداً (الحد الأقصى ${fmtMin(yt.LIMITS.maxAudioSeconds)} دقيقة).`, msg);
             return;
         }
 
-        await sendText(sock, from, `📥 Downloading...\n*${info.title || 'Audio'}*`, msg);
+        await sendText(sock, from, `📥 جارٍ التحميل...\n*${info.title || 'صوت'}*`, msg);
         const res = await yt.download('audio', info.url, ytLog);
         if (!res || !res.ok || !res.buffer) {
             console.log('[YT] audio fail:', ((res && res.errors) || []).join(' | '));
-            await sendText(sock, from, '❌ Download fail! Saare sources try kar liye, thori der baad dobara try karo.', msg);
+            await sendText(sock, from, '❌ فشل التحميل! جرّبنا كل المصادر، حاول مرة أخرى بعد قليل.', msg);
             return;
         }
 
@@ -278,7 +278,7 @@ async function songDownload(sock, from, msg, query, mode) {
         await sendText(sock, from, `✅ *${title}*\n${CONFIG.POWERED_BY}`, msg);
     } catch (e) {
         console.log('Song error:', e.message);
-        await sendText(sock, from, `❌ Error: ${e.message}`, msg);
+        await sendText(sock, from, `❌ خطأ: ${e.message}`, msg);
     } finally {
         ytActive--;
     }
@@ -286,7 +286,7 @@ async function songDownload(sock, from, msg, query, mode) {
 
 async function ytVideoDownload(sock, from, msg, query, mode) {
     if (ytActive >= CONFIG.YT_MAX_ACTIVE) {
-        await sendText(sock, from, '⏳ Bot is busy, try again later.', msg);
+        await sendText(sock, from, '⏳ البوت مشغول حالياً، حاول مرة أخرى بعد قليل.', msg);
         return;
     }
     ytActive++;
@@ -296,15 +296,15 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
         if (!info) return;
 
         if (info.seconds && info.seconds > yt.LIMITS.maxVideoSeconds) {
-            await sendText(sock, from, `❌ Ye video bohat lambi hai (max ${fmtMin(yt.LIMITS.maxVideoSeconds)} min).`, msg);
+            await sendText(sock, from, `❌ هذا الفيديو طويل جداً (الحد الأقصى ${fmtMin(yt.LIMITS.maxVideoSeconds)} دقيقة).`, msg);
             return;
         }
 
-        await sendText(sock, from, `📥 Downloading video...\n*${info.title || 'Video'}*`, msg);
+        await sendText(sock, from, `📥 جارٍ تحميل الفيديو...\n*${info.title || 'فيديو'}*`, msg);
         const res = await yt.download('video', info.url, ytLog);
         if (!res || !res.ok || !res.buffer) {
             console.log('[YT] video fail:', ((res && res.errors) || []).join(' | '));
-            await sendText(sock, from, '❌ Download fail! Saare sources try kar liye, thori der baad dobara try karo.', msg);
+            await sendText(sock, from, '❌ فشل التحميل! جرّبنا كل المصادر، حاول مرة أخرى بعد قليل.', msg);
             return;
         }
 
@@ -319,7 +319,7 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
         }
     } catch (e) {
         console.log('Video error:', e.message);
-        await sendText(sock, from, `❌ Error: ${e.message}`, msg);
+        await sendText(sock, from, `❌ خطأ: ${e.message}`, msg);
     } finally {
         ytActive--;
     }
@@ -328,11 +328,11 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
 // Instagram
 async function instaDownload(sock, from, msg, url) {
     if (!url || !url.includes('instagram.com')) {
-        await sendText(sock, from, '❌ Send an Instagram link!\n*Example:* .insta https://instagram.com/reel/xxx', msg);
+        await sendText(sock, from, '❌ أرسل رابط إنستغرام!\n*مثال:* .insta https://instagram.com/reel/xxx', msg);
         return;
     }
     for (const e of ['📥', '⏳', '📸']) await react(sock, msg, e);
-    await sendText(sock, from, '📥 Instagram se download ho raha hai...', msg);
+    await sendText(sock, from, '📥 جارٍ التحميل من إنستغرام...', msg);
 
     const instaApis = [
         async () => {
@@ -353,7 +353,7 @@ async function instaDownload(sock, from, msg, url) {
     }
 
     if (!mediaList?.length) {
-        await sendText(sock, from, '❌ Download fail! Use a public post link.', msg);
+        await sendText(sock, from, '❌ فشل التحميل! استخدم رابط منشور عام.', msg);
         return;
     }
 
@@ -362,8 +362,8 @@ async function instaDownload(sock, from, msg, url) {
         const isVid = item.type === 'video' || /\.(mp4|mov)/i.test(mUrl || '');
         try {
             await sock.sendMessage(from, isVid
-                ? { video: { url: mUrl }, caption: `✅ Instagram Video\n${CONFIG.POWERED_BY}` }
-                : { image: { url: mUrl }, caption: `✅ Instagram Image\n${CONFIG.POWERED_BY}` }
+                ? { video: { url: mUrl }, caption: `✅ فيديو إنستغرام\n${CONFIG.POWERED_BY}` }
+                : { image: { url: mUrl }, caption: `✅ صورة إنستغرام\n${CONFIG.POWERED_BY}` }
             , { quoted: msg });
         } catch {}
     }
@@ -374,32 +374,32 @@ async function handlePdfUnlock(sock, from, msg) {
     // Reply to a PDF message
     const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     if (!quoted?.documentMessage) {
-        await sendText(sock, from, '❌ Kisi PDF ko *reply* karke .pdfunlock likho.\n(Password protected PDF ke liye password bhi do: .pdfunlock mypass)', msg);
+        await sendText(sock, from, '❌ ردّ على ملف PDF بالأمر .pdfunlock\n(لملف PDF محمي بكلمة مرور أضف كلمة المرور: .pdfunlock mypass)', msg);
         return;
     }
-    await sendText(sock, from, '🔓 PDF unlock feature abhi basic mode mein hai.\nOnline tool use karo ya password se open karke naya PDF bhejo.', msg);
+    await sendText(sock, from, '🔓 ميزة فتح PDF في الوضع الأساسي حالياً.\nاستخدم أداة عبر الإنترنت أو افتح الملف بكلمة المرور وأرسل PDF جديداً.', msg);
     // Full unlock needs pdf-lib + password which is complex without lib; placeholder for now
 }
 
 async function handlePdfLock(sock, from, msg, pass) {
     if (!pass) {
-        await sendText(sock, from, '❌ Password do!\n*Example:* .pdflock mysecret123 (PDF ko reply karke)', msg);
+        await sendText(sock, from, '❌ أدخل كلمة المرور!\n*مثال:* .pdflock mysecret123 (مع الرد على ملف PDF)', msg);
         return;
     }
-    await sendText(sock, from, '🔒 PDF lock: Reply PDF + password. (Full support ke liye pdf-lib add karna padega)', msg);
+    await sendText(sock, from, '🔒 قفل PDF: ردّ على ملف PDF + كلمة المرور. (الدعم الكامل يحتاج إضافة مكتبة pdf-lib)', msg);
 }
 
 async function handleZipUnlock(sock, from, msg) {
-    await sendText(sock, from, '📂 ZIP unlock: ZIP file ko reply karke .zipunlock likho.\n(Password protected ke liye .zipunlock password)', msg);
+    await sendText(sock, from, '📂 فتح ZIP: ردّ على ملف ZIP بالأمر .zipunlock\n(للمحمي بكلمة مرور: .zipunlock password)', msg);
 }
 
 async function handleZipLock(sock, from, msg, pass) {
-    await sendText(sock, from, '📦 ZIP lock: Files ko reply + password ke saath .ziplock', msg);
+    await sendText(sock, from, '📦 قفل ZIP: ردّ على الملفات + كلمة المرور مع الأمر .ziplock', msg);
 }
 
 async function handleTxtToFile(sock, from, msg, text) {
     if (!text) {
-        await sendText(sock, from, '❌ Provide text!\n*Example:* .txttofile Hello World ye file banegi', msg);
+        await sendText(sock, from, '❌ أدخل نصاً!\n*مثال:* .txttofile مرحبا بالعالم', msg);
         return;
     }
     const buf = Buffer.from(text, 'utf8');
@@ -407,7 +407,7 @@ async function handleTxtToFile(sock, from, msg, text) {
         document: buf,
         mimetype: 'text/plain',
         fileName: 'awais_txt.txt',
-        caption: `✅ TXT file ready!\n${CONFIG.POWERED_BY}`
+        caption: `✅ ملف TXT جاهز!\n${CONFIG.POWERED_BY}`
     }, { quoted: msg });
 }
 
@@ -415,45 +415,45 @@ async function handleFileToTxt(sock, from, msg) {
     const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     const doc = quoted?.documentMessage;
     if (!doc) {
-        await sendText(sock, from, '❌ Reply to a text file with .filetotxt', msg);
+        await sendText(sock, from, '❌ ردّ على ملف نصي بالأمر .filetotxt', msg);
         return;
     }
     // Baileys download would be needed; placeholder
-    await sendText(sock, from, '📄 File to TXT: Supported for text files. (Download + read logic needed)', msg);
+    await sendText(sock, from, '📄 تحويل ملف إلى TXT: مدعوم للملفات النصية. (يحتاج منطق تحميل وقراءة)', msg);
 }
 
 // Extra student tools
 async function handleImg2Pdf(sock, from, msg) {
-    await sendText(sock, from, '🖼️ Image ko reply karke .img2pdf\n(PDF conversion ke liye sharp/pdf-lib add karna padega)', msg);
+    await sendText(sock, from, '🖼️ ردّ على صورة بالأمر .img2pdf\n(التحويل إلى PDF يحتاج إضافة مكتبتي sharp/pdf-lib)', msg);
 }
 
 async function handlePdf2Img(sock, from, msg) {
-    await sendText(sock, from, '📑 PDF ko reply karke .pdf2img', msg);
+    await sendText(sock, from, '📑 ردّ على ملف PDF بالأمر .pdf2img', msg);
 }
 
 async function handleCompress(sock, from, msg) {
-    await sendText(sock, from, '🗜️ Media ko reply karke .compress', msg);
+    await sendText(sock, from, '🗜️ ردّ على وسائط بالأمر .compress', msg);
 }
 
 // ── DEVELOPER TOOLS ───────────────────────────────
 async function handleExtractWeb(sock, from, msg, url) {
     if (!url || !url.startsWith('http')) {
-        await sendText(sock, from, '❌ Valid URL do!\n*Example:* .extractweb https://example.com', msg);
+        await sendText(sock, from, '❌ أدخل رابطاً صحيحاً!\n*مثال:* .extractweb https://example.com', msg);
         return;
     }
     try {
         await react(sock, msg, '🌐');
         const r = await axios.get(url, { ...AX, timeout: 15000, maxContentLength: 2 * 1024 * 1024 });
         const text = (r.data || '').toString().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 3500);
-        await sendText(sock, from, `🌐 *Extracted from:* ${url}\n\n${text || 'No text found'}`, msg);
+        await sendText(sock, from, `🌐 *تم الاستخراج من:* ${url}\n\n${text || 'لم يتم العثور على نص'}`, msg);
     } catch (e) {
-        await sendText(sock, from, `❌ Extract fail: ${e.message}`, msg);
+        await sendText(sock, from, `❌ فشل الاستخراج: ${e.message}`, msg);
     }
 }
 
 async function handleWebSS(sock, from, msg, url) {
     if (!url) {
-        await sendText(sock, from, '❌ URL do!\n*Example:* .webss https://google.com', msg);
+        await sendText(sock, from, '❌ أدخل الرابط!\n*مثال:* .webss https://google.com', msg);
         return;
     }
     // Use free screenshot API
@@ -462,37 +462,37 @@ async function handleWebSS(sock, from, msg, url) {
         const ssUrl = `https://api.apiflash.com/v1/urltoimage?access_key=demo&url=${encodeURIComponent(url)}&format=jpeg`;
         await sock.sendMessage(from, {
             image: { url: ssUrl },
-            caption: `📸 Screenshot of ${url}\n${CONFIG.POWERED_BY}`
+            caption: `📸 لقطة شاشة للموقع ${url}\n${CONFIG.POWERED_BY}`
         }, { quoted: msg });
     } catch (e) {
-        await sendText(sock, from, `❌ SS fail: ${e.message}`, msg);
+        await sendText(sock, from, `❌ فشلت اللقطة: ${e.message}`, msg);
     }
 }
 
 async function handleWhois(sock, from, msg, domain) {
     if (!domain) {
-        await sendText(sock, from, '❌ Domain do!\n*Example:* .whois google.com', msg);
+        await sendText(sock, from, '❌ أدخل اسم النطاق!\n*مثال:* .whois google.com', msg);
         return;
     }
     try {
         const r = await axios.get(`https://api.whois.vu/?q=${encodeURIComponent(domain)}`, AX);
-        await sendText(sock, from, `🔍 *WHOIS:* ${domain}\n\n\`\`\`${JSON.stringify(r.data, null, 2).slice(0, 3000)}\`\`\``, msg);
+        await sendText(sock, from, `🔍 *معلومات النطاق (WHOIS):* ${domain}\n\n\`\`\`${JSON.stringify(r.data, null, 2).slice(0, 3000)}\`\`\``, msg);
     } catch (e) {
-        await sendText(sock, from, `❌ WHOIS fail: ${e.message}`, msg);
+        await sendText(sock, from, `❌ فشل فحص النطاق: ${e.message}`, msg);
     }
 }
 
 async function handleIp(sock, from, msg, q) {
     if (!q) {
-        await sendText(sock, from, '❌ IP ya domain do!\n*Example:* .ip 8.8.8.8', msg);
+        await sendText(sock, from, '❌ أدخل عنوان IP أو نطاقاً!\n*مثال:* .ip 8.8.8.8', msg);
         return;
     }
     try {
         const r = await axios.get(`http://ip-api.com/json/${encodeURIComponent(q)}`, AX);
         const d = r.data;
-        await sendText(sock, from, `🌍 *IP Info*\nIP: ${d.query}\nCountry: ${d.country}\nCity: ${d.city}\nISP: ${d.isp}\nOrg: ${d.org}`, msg);
+        await sendText(sock, from, `🌍 *معلومات IP*\nIP: ${d.query}\nالدولة: ${d.country}\nالمدينة: ${d.city}\nمزود الخدمة: ${d.isp}\nالمنظمة: ${d.org}`, msg);
     } catch (e) {
-        await sendText(sock, from, `❌ Fail: ${e.message}`, msg);
+        await sendText(sock, from, `❌ فشل: ${e.message}`, msg);
     }
 }
 
@@ -613,19 +613,19 @@ async function handleHadith(sock, from, msg) {
         const hadiths = r.data?.data?.hadiths;
         if (!hadiths?.length) throw new Error('no data');
         const h = hadiths[Math.floor(Math.random() * hadiths.length)];
-        await sendText(sock, from, `📜 *Hadith*\n\n${h.arab}\n\n_${h.id}_\n\n${CONFIG.POWERED_BY}`, msg);
+        await sendText(sock, from, `📜 *حديث*\n\n${h.arab}\n\n_${h.id}_\n\n${CONFIG.POWERED_BY}`, msg);
     } catch {
-        await sendText(sock, from, '📜 Hadith fetch fail. Try again.', msg);
+        await sendText(sock, from, '📜 فشل جلب الحديث. حاول مرة أخرى.', msg);
     }
 }
 
 async function handleDua(sock, from, msg) {
     const duas = [
-        'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ\n\n_Rabbana atina fid-dunya hasanatan..._',
-        'اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَافِيَةَ\n\n_Allahumma inni as\'alukal-afiyah_',
-        'رَبِّ اشْرَحْ لِي صَدْرِي\n\n_Rabbi ishrah li sadri_'
+        'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ',
+        'اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَافِيَةَ',
+        'رَبِّ اشْرَحْ لِي صَدْرِي'
     ];
-    await sendText(sock, from, `🤲 *Dua*\n\n${duas[Math.floor(Math.random() * duas.length)]}`, msg);
+    await sendText(sock, from, `🤲 *دعاء*\n\n${duas[Math.floor(Math.random() * duas.length)]}`, msg);
 }
 
 // ── AWAIS TOOLS ───────────────────────────────────
@@ -637,11 +637,11 @@ async function handleGetDp(sock, from, msg) {
         const pp = await sock.profilePictureUrl(target, 'image');
         await sock.sendMessage(from, {
             image: { url: pp },
-            caption: `🖼️ DP of @${target.split('@')[0]}\n${CONFIG.POWERED_BY}`,
+            caption: `🖼️ الصورة الشخصية لـ @${target.split('@')[0]}\n${CONFIG.POWERED_BY}`,
             mentions: [target]
         }, { quoted: msg });
     } catch {
-        await sendText(sock, from, '❌ Could not fetch DP (private or not set).', msg);
+        await sendText(sock, from, '❌ تعذّر جلب الصورة الشخصية (خاصة أو غير مضبوطة).', msg);
     }
 }
 
@@ -650,7 +650,7 @@ async function handleJid(sock, from, msg) {
         || msg.message?.extendedTextMessage?.contextInfo?.participant
         || msg.key.participant
         || from;
-    await sendText(sock, from, `🆔 *JID:* \`${target}\``, msg);
+    await sendText(sock, from, `🆔 *المعرّف:* \`${target}\``, msg);
 }
 
 // ── VIEW ONCE UNLOCK (works on reply to view-once media) ──
@@ -664,7 +664,7 @@ async function handleViewOnce(sock, from, msg, emoji = '👁️') {
 
         const quoted = context?.quotedMessage;
         if (!quoted) {
-            await sendText(sock, from, `❌ *Reply* to a View-Once image/video/audio with this command.\nExample: reply + ${emoji}`, msg);
+            await sendText(sock, from, `❌ *ردّ* على صورة/فيديو/صوت بعرض واحد بهذا الأمر.\nمثال: ردّ + ${emoji}`, msg);
             return;
         }
 
@@ -676,7 +676,7 @@ async function handleViewOnce(sock, from, msg, emoji = '👁️') {
 
         const type = Object.keys(mediaMsg || {})[0];
         if (!type || !['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage'].includes(type)) {
-            await sendText(sock, from, '❌ No unlockable media found in the replied message.', msg);
+            await sendText(sock, from, '❌ لا توجد وسائط قابلة للفتح في الرسالة المردود عليها.', msg);
             return;
         }
 
@@ -695,18 +695,18 @@ async function handleViewOnce(sock, from, msg, emoji = '👁️') {
                 const isImg = type === 'imageMessage';
                 const isVid = type === 'videoMessage';
                 const isAud = type === 'audioMessage';
-                if (isImg) await sock.sendMessage(from, { image: { url: m.url }, caption: `${emoji} Unlocked\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-                else if (isVid) await sock.sendMessage(from, { video: { url: m.url }, caption: `${emoji} Unlocked\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+                if (isImg) await sock.sendMessage(from, { image: { url: m.url }, caption: `${emoji} تم الفتح\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+                else if (isVid) await sock.sendMessage(from, { video: { url: m.url }, caption: `${emoji} تم الفتح\n${CONFIG.POWERED_BY}` }, { quoted: msg });
                 else if (isAud) await sock.sendMessage(from, { audio: { url: m.url }, mimetype: m.mimetype || 'audio/ogg; codecs=opus', ptt: !!m.ptt }, { quoted: msg });
-                else await sendText(sock, from, '❌ Failed to download media.', msg);
+                else await sendText(sock, from, '❌ فشل تحميل الوسائط.', msg);
                 return;
             }
-            await sendText(sock, from, '❌ Failed to download the view-once media.', msg);
+            await sendText(sock, from, '❌ فشل تحميل وسائط العرض الواحد.', msg);
             return;
         }
 
         const m = mediaMsg[type];
-        const caption = `${emoji} *Unlocked View-Once*\n${CONFIG.POWERED_BY}`;
+        const caption = `${emoji} *تم فتح العرض الواحد*\n${CONFIG.POWERED_BY}`;
 
         if (type === 'imageMessage') {
             await sock.sendMessage(from, { image: buffer, caption }, { quoted: msg });
@@ -721,7 +721,7 @@ async function handleViewOnce(sock, from, msg, emoji = '👁️') {
         }
     } catch (e) {
         console.log('ViewOnce error:', e.message);
-        await sendText(sock, from, `❌ Unlock failed: ${e.message}`, msg);
+        await sendText(sock, from, `❌ فشل الفتح: ${e.message}`, msg);
     }
 }
 
@@ -740,7 +740,7 @@ async function handleDpz(sock, from, msg, type) {
         if (type === 'random') {
             await sock.sendMessage(from, {
                 image: { url: `https://picsum.photos/512?random=${Date.now()}` },
-                caption: `🖼️ Random DP\n${CONFIG.POWERED_BY}`
+                caption: `🖼️ صورة عشوائية\n${CONFIG.POWERED_BY}`
             }, { quoted: msg });
             return;
         }
@@ -750,10 +750,10 @@ async function handleDpz(sock, from, msg, type) {
         if (!url) throw new Error('no url');
         await sock.sendMessage(from, {
             image: { url },
-            caption: `🖼️ ${type.toUpperCase()} DP\n${CONFIG.POWERED_BY}`
+            caption: `🖼️ صورة ${type === 'boy' ? 'شاب' : type === 'girl' ? 'فتاة' : type === 'couple' ? 'ثنائي' : 'أنمي'}\n${CONFIG.POWERED_BY}`
         }, { quoted: msg });
     } catch (e) {
-        await sendText(sock, from, `❌ DP fail: ${e.message}`, msg);
+        await sendText(sock, from, `❌ فشل جلب الصورة: ${e.message}`, msg);
     }
 }
 
@@ -1150,7 +1150,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     const OWNER_ONLY = ['autoreacts', 'autotyping', 'autorecording', 'statusseen', 'statusreact', 'antidelete', 'antiedit',
         'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner'];
     if (command && OWNER_ONLY.includes(command) && !isFromMe) {
-        await sendText(sock, from, '🔒 Only the owner of this bot can use this command.', msg);
+        await sendText(sock, from, '🔒 مالك هذا البوت فقط يمكنه استخدام هذا الأمر.', msg);
         return true;
     }
 
@@ -1189,15 +1189,15 @@ async function handleCommands(sock, msg, sessionChatId) {
     }
 
     if (command === 'info') {
-        await sendText(sock, from, `ℹ️ *${CONFIG.BOT_NAME}*\nMulti-Device WhatsApp Bot\nOwner: ${CONFIG.OWNER_NUMBER}\nPowered by Baileys`, msg);
+        await sendText(sock, from, `ℹ️ *${CONFIG.BOT_NAME}*\nبوت واتساب متعدد الأجهزة\nالمالك: ${CONFIG.OWNER_NUMBER}\nيعمل بمكتبة Baileys`, msg);
         return true;
     }
     if (command === 'about') {
-        await sendText(sock, from, `🖤 *About*\n${CONFIG.BOT_NAME}\nMade with ❤️ by Itachi\nOwner: ${CONFIG.OWNER_NUMBER}`, msg);
+        await sendText(sock, from, `🖤 *عن البوت*\n${CONFIG.BOT_NAME}\nصُنع بـ ❤️ بواسطة ايتاشي\nالمالك: ${CONFIG.OWNER_NUMBER}`, msg);
         return true;
     }
     if (command === 'rules') {
-        await sendText(sock, from, `📜 *Rules*\n1. No spam\n2. No gali in groups (auto kick)\n3. No links without admin\n4. Respect admins\n5. Enjoy the bot!`, msg);
+        await sendText(sock, from, `📜 *القوانين*\n1. ممنوع الإزعاج (السبام)\n2. ممنوع الشتائم في المجموعات (طرد تلقائي)\n3. ممنوع الروابط بدون إذن المشرف\n4. احترم المشرفين\n5. استمتع بالبوت!`, msg);
         return true;
     }
     if (command === 'joke') {
@@ -1209,18 +1209,18 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
     if (command === 'time') {
-        const now = new Date().toLocaleString('en-PK', { timeZone: 'Asia/Karachi' });
-        await sendText(sock, from, `🕐 *Time (PKT):* ${now}`, msg);
+        const now = new Date().toLocaleString('ar', { timeZone: 'Asia/Karachi' });
+        await sendText(sock, from, `🕐 *الوقت:* ${now}`, msg);
         return true;
     }
     if (command === 'setbanner' || command === 'setimage') {
         const url = q;
         if (!url || !url.startsWith('http')) {
-            await sendText(sock, from, '❌ Image URL do!\n*Example:* .setimage https://i.ibb.co/xxx.jpg', msg);
+            await sendText(sock, from, '❌ أدخل رابط الصورة!\n*مثال:* .setimage https://i.ibb.co/xxx.jpg', msg);
             return true;
         }
         setSessionSetting(sessionChatId, 'botImg', url);   // only THIS number's menu banner changes
-        await sendText(sock, from, '✅ Bot image saved for this number! Check with .menu', msg);
+        await sendText(sock, from, '✅ تم حفظ صورة البوت لهذا الرقم! جرّب .menu', msg);
         return true;
     }
 
@@ -1252,7 +1252,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'img2pdf') { await handleImg2Pdf(sock, from, msg); return true; }
     if (command === 'pdf2img') { await handlePdf2Img(sock, from, msg); return true; }
     if (command === 'compress') { await handleCompress(sock, from, msg); return true; }
-    if (command === 'pdfmerge') { await sendText(sock, from, '📑 PDF merge: reply to PDFs (advanced).', msg); return true; }
+    if (command === 'pdfmerge') { await sendText(sock, from, '📑 دمج PDF: ردّ على ملفات PDF (متقدم).', msg); return true; }
 
     // ── DEV TOOLS ──
     if (command === 'extractweb') { await handleExtractWeb(sock, from, msg, q); return true; }
@@ -1261,25 +1261,25 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'ip') { await handleIp(sock, from, msg, q); return true; }
     if (command === 'ping') {
         const start = Date.now();
-        await sendText(sock, from, `🏓 Pong! ${Date.now() - start}ms`, msg);
+        await sendText(sock, from, `🏓 بونغ! ${Date.now() - start} مللي ثانية`, msg);
         return true;
     }
     if (command === 'runtime') {
         const up = process.uptime();
         const h = Math.floor(up / 3600), m = Math.floor((up % 3600) / 60), s = Math.floor(up % 60);
-        await sendText(sock, from, `⏱️ Runtime: ${h}h ${m}m ${s}s`, msg);
+        await sendText(sock, from, `⏱️ مدة التشغيل: ${h} ساعة و${m} دقيقة و${s} ثانية`, msg);
         return true;
     }
     if (command === 'base64') {
-        if (!q) { await sendText(sock, from, '❌ Provide text', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ أدخل نصاً', msg); return true; }
         await sendText(sock, from, `\`\`\`${Buffer.from(q).toString('base64')}\`\`\``, msg);
         return true;
     }
     if (command === 'decode64') {
-        if (!q) { await sendText(sock, from, '❌ Provide base64 string', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ أدخل نصاً بترميز base64', msg); return true; }
         try {
             await sendText(sock, from, Buffer.from(q, 'base64').toString('utf8'), msg);
-        } catch { await sendText(sock, from, '❌ Invalid base64', msg); }
+        } catch { await sendText(sock, from, '❌ ترميز base64 غير صالح', msg); }
         return true;
     }
 
@@ -1291,7 +1291,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'hadith') { await handleHadith(sock, from, msg); return true; }
     if (command === 'dua') { await handleDua(sock, from, msg); return true; }
     if (command === 'tasbeeh') {
-        await sendText(sock, from, '📿 *Tasbeeh*\nSubhanAllah 33\nAlhamdulillah 33\nAllahu Akbar 34\n\nTotal 100', msg);
+        await sendText(sock, from, '📿 *تسبيح*\nسبحان الله 33\nالحمد لله 33\nالله أكبر 34\n\nالمجموع 100', msg);
         return true;
     }
     // Shortcut popular surahs
@@ -1306,65 +1306,65 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── AWAIS TOOLS ──
     if (command === 'autoreacts') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'autoreacts', true); await sendText(sock, from, '✅ Auto-Reacts *ON*', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'autoreacts', false); await sendText(sock, from, '✅ Auto-Reacts *OFF*', msg); }
-        else await sendText(sock, from, `Auto-Reacts: *${settings.autoreacts ? 'ON' : 'OFF'}*\nUsage: .autoreacts on/off`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'autoreacts', true); await sendText(sock, from, '✅ الردود التلقائية *مفعّلة*', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'autoreacts', false); await sendText(sock, from, '✅ الردود التلقائية *معطّلة*', msg); }
+        else await sendText(sock, from, `الردود التلقائية: *${settings.autoreacts ? 'مفعّلة' : 'معطّلة'}*\nالاستخدام: .autoreacts on/off`, msg);
         return true;
     }
     if (command === 'autotyping') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'autotyping', true); await sendText(sock, from, '✅ Auto-Typing *ON*', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'autotyping', false); await sendText(sock, from, '✅ Auto-Typing *OFF*', msg); }
-        else await sendText(sock, from, `Auto-Typing: *${settings.autotyping ? 'ON' : 'OFF'}*\nUsage: .autotyping on/off`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'autotyping', true); await sendText(sock, from, '✅ الكتابة التلقائية *مفعّلة*', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'autotyping', false); await sendText(sock, from, '✅ الكتابة التلقائية *معطّلة*', msg); }
+        else await sendText(sock, from, `الكتابة التلقائية: *${settings.autotyping ? 'مفعّلة' : 'معطّلة'}*\nالاستخدام: .autotyping on/off`, msg);
         return true;
     }
     if (command === 'autorecording') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'autorecording', true); await sendText(sock, from, '✅ Auto-Recording *ON*', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'autorecording', false); await sendText(sock, from, '✅ Auto-Recording *OFF*', msg); }
-        else await sendText(sock, from, `Auto-Recording: *${settings.autorecording ? 'ON' : 'OFF'}*`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'autorecording', true); await sendText(sock, from, '✅ التسجيل التلقائي *مفعّل*', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'autorecording', false); await sendText(sock, from, '✅ التسجيل التلقائي *معطّل*', msg); }
+        else await sendText(sock, from, `التسجيل التلقائي: *${settings.autorecording ? 'مفعّل' : 'معطّل'}*`, msg);
         return true;
     }
     if (command === 'statusseen') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'statusSeen', true); await sendText(sock, from, '✅ Status Seen *ON*', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'statusSeen', false); await sendText(sock, from, '✅ Status Seen *OFF*', msg); }
-        else await sendText(sock, from, `Status Seen: *${settings.statusSeen ? 'ON' : 'OFF'}*`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'statusSeen', true); await sendText(sock, from, '✅ مشاهدة الحالة *مفعّلة*', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'statusSeen', false); await sendText(sock, from, '✅ مشاهدة الحالة *معطّلة*', msg); }
+        else await sendText(sock, from, `مشاهدة الحالة: *${settings.statusSeen ? 'مفعّلة' : 'معطّلة'}*`, msg);
         return true;
     }
     if (command === 'statusreact') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'statusReact', true); await sendText(sock, from, '✅ Status React *ON*', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'statusReact', false); await sendText(sock, from, '✅ Status React *OFF*', msg); }
-        else await sendText(sock, from, `Status React: *${settings.statusReact ? 'ON' : 'OFF'}*`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'statusReact', true); await sendText(sock, from, '✅ تفاعل الحالة *مفعّل*', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'statusReact', false); await sendText(sock, from, '✅ تفاعل الحالة *معطّل*', msg); }
+        else await sendText(sock, from, `تفاعل الحالة: *${settings.statusReact ? 'مفعّل' : 'معطّل'}*`, msg);
         return true;
     }
 
     // Anti features
     if (command === 'antidelete') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'antidelete', true); await sendText(sock, from, '✅ Anti-Delete *ON*\nDeleted messages will be recovered.', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'antidelete', false); await sendText(sock, from, '✅ Anti-Delete *OFF*', msg); }
-        else await sendText(sock, from, `Anti-Delete: *${settings.antidelete ? 'ON' : 'OFF'}*\nUsage: .antidelete on/off`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'antidelete', true); await sendText(sock, from, '✅ منع الحذف *مفعّل*\nسيتم استرجاع الرسائل المحذوفة.', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'antidelete', false); await sendText(sock, from, '✅ منع الحذف *معطّل*', msg); }
+        else await sendText(sock, from, `منع الحذف: *${settings.antidelete ? 'مفعّل' : 'معطّل'}*\nالاستخدام: .antidelete on/off`, msg);
         return true;
     }
     if (command === 'antiedit') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'antiedit', true); await sendText(sock, from, '✅ Anti-Edit *ON*\nEdited messages will be shown.', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'antiedit', false); await sendText(sock, from, '✅ Anti-Edit *OFF*', msg); }
-        else await sendText(sock, from, `Anti-Edit: *${settings.antiedit ? 'ON' : 'OFF'}*\nUsage: .antiedit on/off`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'antiedit', true); await sendText(sock, from, '✅ منع التعديل *مفعّل*\nسيتم إظهار الرسائل المعدّلة.', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'antiedit', false); await sendText(sock, from, '✅ منع التعديل *معطّل*', msg); }
+        else await sendText(sock, from, `منع التعديل: *${settings.antiedit ? 'مفعّل' : 'معطّل'}*\nالاستخدام: .antiedit on/off`, msg);
         return true;
     }
     if (command === 'antigali') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'antigali', true); await sendText(sock, from, '✅ Anti-Abuse *ON*', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'antigali', false); await sendText(sock, from, '✅ Anti-Abuse *OFF*', msg); }
-        else await sendText(sock, from, `Anti-Abuse: *${settings.antigali ? 'ON' : 'OFF'}*\nUsage: .antigali on/off`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'antigali', true); await sendText(sock, from, '✅ منع الشتائم *مفعّل*', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'antigali', false); await sendText(sock, from, '✅ منع الشتائم *معطّل*', msg); }
+        else await sendText(sock, from, `منع الشتائم: *${settings.antigali ? 'مفعّل' : 'معطّل'}*\nالاستخدام: .antigali on/off`, msg);
         return true;
     }
     if (command === 'antilink') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'antilink', true); await sendText(sock, from, '✅ Anti-Link *ON*', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'antilink', false); await sendText(sock, from, '✅ Anti-Link *OFF*', msg); }
-        else await sendText(sock, from, `Anti-Link: *${settings.antilink ? 'ON' : 'OFF'}*\nUsage: .antilink on/off`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'antilink', true); await sendText(sock, from, '✅ منع الروابط *مفعّل*', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'antilink', false); await sendText(sock, from, '✅ منع الروابط *معطّل*', msg); }
+        else await sendText(sock, from, `منع الروابط: *${settings.antilink ? 'مفعّل' : 'معطّل'}*\nالاستخدام: .antilink on/off`, msg);
         return true;
     }
     if (command === 'antiemoji') {
-        if (q === 'on') { setSessionSetting(sessionChatId, 'antiemoji', true); await sendText(sock, from, '✅ Anti-Emoji *ON*', msg); }
-        else if (q === 'off') { setSessionSetting(sessionChatId, 'antiemoji', false); await sendText(sock, from, '✅ Anti-Emoji *OFF*', msg); }
-        else await sendText(sock, from, `Anti-Emoji: *${settings.antiemoji ? 'ON' : 'OFF'}*\nUsage: .antiemoji on/off`, msg);
+        if (q === 'on') { setSessionSetting(sessionChatId, 'antiemoji', true); await sendText(sock, from, '✅ منع الرموز *مفعّل*', msg); }
+        else if (q === 'off') { setSessionSetting(sessionChatId, 'antiemoji', false); await sendText(sock, from, '✅ منع الرموز *معطّل*', msg); }
+        else await sendText(sock, from, `منع الرموز: *${settings.antiemoji ? 'مفعّل' : 'معطّل'}*\nالاستخدام: .antiemoji on/off`, msg);
         return true;
     }
 
@@ -1382,7 +1382,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     // ── GROUP COMMANDS ──
     if (isGroup && isAdmin) {
         if (command === 'tagall') {
-            let t = `📢 *ATTENTION!*\n\n`;
+            let t = `📢 *تنبيه للجميع!*\n\n`;
             allJids.forEach(j => { t += `@${j.split('@')[0]} `; });
             await sock.sendMessage(from, { text: t + CONFIG.BOT_FOOTER, mentions: allJids });
             return true;
@@ -1391,88 +1391,88 @@ async function handleCommands(sock, msg, sessionChatId) {
             const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
             if (target && botAdmin) {
                 await sock.groupParticipantsUpdate(from, [target], 'remove');
-                await sendText(sock, from, `🚫 @${target.split('@')[0]} kicked!`, msg);
-            } else await sendText(sock, from, '❌ Mention user + bot must be admin', msg);
+                await sendText(sock, from, `🚫 تم طرد @${target.split('@')[0]}!`, msg);
+            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
             return true;
         }
         if (command === 'warn') {
             const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (!target) { await sendText(sock, from, '❌ Mention a user to warn', msg); return true; }
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً لتحذيره', msg); return true; }
             global.__warns = global.__warns || {};
             const key = `${from}_${target}`;
             global.__warns[key] = (global.__warns[key] || 0) + 1;
             const count = global.__warns[key];
-            await sock.sendMessage(from, { text: `⚠️ @${target.split('@')[0]} warned (${count}/3)\n${CONFIG.BOT_FOOTER}`, mentions: [target] }, { quoted: msg });
+            await sock.sendMessage(from, { text: `⚠️ تم تحذير @${target.split('@')[0]} (${count}/3)\n${CONFIG.BOT_FOOTER}`, mentions: [target] }, { quoted: msg });
             if (count >= 3 && botAdmin) {
                 await sock.groupParticipantsUpdate(from, [target], 'remove');
-                await sendText(sock, from, `🚫 @${target.split('@')[0]} removed after 3 warnings`, msg);
+                await sendText(sock, from, `🚫 تمت إزالة @${target.split('@')[0]} بعد 3 تحذيرات`, msg);
                 global.__warns[key] = 0;
             }
             return true;
         }
         if (command === 'unwarn') {
             const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (!target) { await sendText(sock, from, '❌ Mention a user', msg); return true; }
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً', msg); return true; }
             global.__warns = global.__warns || {};
             const key = `${from}_${target}`;
             global.__warns[key] = 0;
-            await sendText(sock, from, `✅ Warnings cleared for @${target.split('@')[0]}`, msg);
+            await sendText(sock, from, `✅ تم مسح التحذيرات عن @${target.split('@')[0]}`, msg);
             return true;
         }
         if (command === 'promote') {
             const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
             if (target && botAdmin) {
                 await sock.groupParticipantsUpdate(from, [target], 'promote');
-                await sendText(sock, from, `⬆️ Promoted @${target.split('@')[0]}`, msg);
-            } else await sendText(sock, from, '❌ Mention + bot admin needed', msg);
+                await sendText(sock, from, `⬆️ تمت ترقية @${target.split('@')[0]} إلى مشرف`, msg);
+            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
             return true;
         }
         if (command === 'demote') {
             const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
             if (target && botAdmin) {
                 await sock.groupParticipantsUpdate(from, [target], 'demote');
-                await sendText(sock, from, `⬇️ Demoted @${target.split('@')[0]}`, msg);
-            } else await sendText(sock, from, '❌ Mention + bot admin needed', msg);
+                await sendText(sock, from, `⬇️ تم تنزيل @${target.split('@')[0]} من الإشراف`, msg);
+            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
             return true;
         }
         if (command === 'hidetag') {
-            await sock.sendMessage(from, { text: (q || 'Hidetag') + CONFIG.BOT_FOOTER, mentions: allJids });
+            await sock.sendMessage(from, { text: (q || 'إشارة مخفية') + CONFIG.BOT_FOOTER, mentions: allJids });
             return true;
         }
         if (command === 'groupinfo') {
-            await sendText(sock, from, `👥 *${meta.subject}*\nMembers: ${meta.participants.length}\nAdmins: ${admins.length}\nDesc: ${meta.desc || 'N/A'}`, msg);
+            await sendText(sock, from, `👥 *${meta.subject}*\nالأعضاء: ${meta.participants.length}\nالمشرفون: ${admins.length}\nالوصف: ${meta.desc || 'لا يوجد'}`, msg);
             return true;
         }
         if (command === 'link') {
             try {
                 const code = await sock.groupInviteCode(from);
                 await sendText(sock, from, `🔗 https://chat.whatsapp.com/${code}`, msg);
-            } catch { await sendText(sock, from, '❌ Could not get link (is bot admin?)', msg); }
+            } catch { await sendText(sock, from, '❌ تعذّر جلب الرابط (هل البوت مشرف؟)', msg); }
             return true;
         }
         if (command === 'revoke') {
             try {
                 await sock.groupRevokeInvite(from);
-                await sendText(sock, from, '✅ Invite link revoked!', msg);
-            } catch { await sendText(sock, from, '❌ Fail', msg); }
+                await sendText(sock, from, '✅ تم إلغاء رابط الدعوة!', msg);
+            } catch { await sendText(sock, from, '❌ فشل', msg); }
             return true;
         }
         if (command === 'setname') {
             if (q && botAdmin) {
                 await sock.groupUpdateSubject(from, q);
-                await sendText(sock, from, '✅ Group name updated!', msg);
-            } else await sendText(sock, from, '❌ Provide a name + bot must be admin', msg);
+                await sendText(sock, from, '✅ تم تحديث اسم المجموعة!', msg);
+            } else await sendText(sock, from, '❌ أدخل اسماً ويجب أن يكون البوت مشرفاً', msg);
             return true;
         }
         if (command === 'setdesc') {
             if (q && botAdmin) {
                 await sock.groupUpdateDescription(from, q);
-                await sendText(sock, from, '✅ Description updated!', msg);
-            } else await sendText(sock, from, '❌ Provide description + bot must be admin', msg);
+                await sendText(sock, from, '✅ تم تحديث الوصف!', msg);
+            } else await sendText(sock, from, '❌ أدخل وصفاً ويجب أن يكون البوت مشرفاً', msg);
             return true;
         }
         if (command === 'listadmin') {
-            let t = '👑 *Admins*\n';
+            let t = '👑 *المشرفون*\n';
             admins.forEach(a => t += `@${a.id.split('@')[0]}\n`);
             await sock.sendMessage(from, { text: t + CONFIG.BOT_FOOTER, mentions: admins.map(a => a.id) });
             return true;
@@ -1480,151 +1480,151 @@ async function handleCommands(sock, msg, sessionChatId) {
         if (command === 'mute' || command === 'lock') {
             if (botAdmin) {
                 await sock.groupSettingUpdate(from, 'announcement');
-                await sendText(sock, from, '🔒 Group locked (only admins can send messages)', msg);
+                await sendText(sock, from, '🔒 تم قفل المجموعة (المشرفون فقط يمكنهم إرسال الرسائل)', msg);
             }
             return true;
         }
         if (command === 'unmute' || command === 'unlock') {
             if (botAdmin) {
                 await sock.groupSettingUpdate(from, 'not_announcement');
-                await sendText(sock, from, '🔓 Group unlocked', msg);
+                await sendText(sock, from, '🔓 تم فتح المجموعة', msg);
             }
             return true;
         }
         // Welcome / Goodbye
         if (command === 'welcome') {
-            if (q === 'on') { setSessionSetting(sessionChatId, 'welcome', true); await sendText(sock, from, '✅ Welcome messages *ON*', msg); }
-            else if (q === 'off') { setSessionSetting(sessionChatId, 'welcome', false); await sendText(sock, from, '✅ Welcome messages *OFF*', msg); }
-            else await sendText(sock, from, `Welcome: *${settings.welcome ? 'ON' : 'OFF'}*\nUsage: .welcome on/off`, msg);
+            if (q === 'on') { setSessionSetting(sessionChatId, 'welcome', true); await sendText(sock, from, '✅ رسائل الترحيب *مفعّلة*', msg); }
+            else if (q === 'off') { setSessionSetting(sessionChatId, 'welcome', false); await sendText(sock, from, '✅ رسائل الترحيب *معطّلة*', msg); }
+            else await sendText(sock, from, `الترحيب: *${settings.welcome ? 'مفعّل' : 'معطّل'}*\nالاستخدام: .welcome on/off`, msg);
             return true;
         }
         if (command === 'goodbye') {
-            if (q === 'on') { setSessionSetting(sessionChatId, 'goodbye', true); await sendText(sock, from, '✅ Goodbye messages *ON*', msg); }
-            else if (q === 'off') { setSessionSetting(sessionChatId, 'goodbye', false); await sendText(sock, from, '✅ Goodbye messages *OFF*', msg); }
-            else await sendText(sock, from, `Goodbye: *${settings.goodbye ? 'ON' : 'OFF'}*\nUsage: .goodbye on/off`, msg);
+            if (q === 'on') { setSessionSetting(sessionChatId, 'goodbye', true); await sendText(sock, from, '✅ رسائل الوداع *مفعّلة*', msg); }
+            else if (q === 'off') { setSessionSetting(sessionChatId, 'goodbye', false); await sendText(sock, from, '✅ رسائل الوداع *معطّلة*', msg); }
+            else await sendText(sock, from, `الوداع: *${settings.goodbye ? 'مفعّل' : 'معطّل'}*\nالاستخدام: .goodbye on/off`, msg);
             return true;
         }
         if (command === 'setwelcome') {
-            if (!q) { await sendText(sock, from, '❌ Write a message.\nExample: .setwelcome Welcome @user to the group!', msg); return true; }
+            if (!q) { await sendText(sock, from, '❌ اكتب رسالة.\nمثال: .setwelcome أهلاً @user في المجموعة!', msg); return true; }
             setSessionSetting(sessionChatId, 'welcomeMsg', q);
-            await sendText(sock, from, '✅ Custom welcome message saved!', msg);
+            await sendText(sock, from, '✅ تم حفظ رسالة الترحيب المخصصة!', msg);
             return true;
         }
         if (command === 'setgoodbye') {
-            if (!q) { await sendText(sock, from, '❌ Write a message.\nExample: .setgoodbye Goodbye @user!', msg); return true; }
+            if (!q) { await sendText(sock, from, '❌ اكتب رسالة.\nمثال: .setgoodbye وداعاً @user!', msg); return true; }
             setSessionSetting(sessionChatId, 'goodbyeMsg', q);
-            await sendText(sock, from, '✅ Custom goodbye message saved!', msg);
+            await sendText(sock, from, '✅ تم حفظ رسالة الوداع المخصصة!', msg);
             return true;
         }
     }
 
     // ── NEW GENERAL ──
     if (command === 'date') {
-        const d = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-        await sendText(sock, from, `📅 *Date:* ${d}`, msg); return true;
+        const d = new Date().toLocaleDateString('ar', { timeZone: 'Asia/Karachi', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        await sendText(sock, from, `📅 *التاريخ:* ${d}`, msg); return true;
     }
     if (command === 'owner') {
-        await sendText(sock, from, `👑 *Owner*\nNumber: ${CONFIG.OWNER_NUMBER}\nBot: ${CONFIG.BOT_NAME}`, msg); return true;
+        await sendText(sock, from, `👑 *المالك*\nالرقم: ${CONFIG.OWNER_NUMBER}\nالبوت: ${CONFIG.BOT_NAME}`, msg); return true;
     }
     if (command === 'script' || command === 'support') {
-        await sendText(sock, from, `📜 *${CONFIG.BOT_NAME}*\nPremium Multi-Device Bot\nOwner: ${CONFIG.OWNER_NUMBER}\nSupport: Contact Owner`, msg); return true;
+        await sendText(sock, from, `📜 *${CONFIG.BOT_NAME}*\nبوت متعدد الأجهزة مميز\nالمالك: ${CONFIG.OWNER_NUMBER}\nالدعم: تواصل مع المالك`, msg); return true;
     }
 
     // ── DOWNLOAD EXTRAS ──
     if (command === 'tiktok') {
-        if (!q) { await sendText(sock, from, '❌ Give TikTok link\nExample: .tiktok https://tiktok.com/...', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ أرسل رابط تيك توك\nمثال: .tiktok https://tiktok.com/...', msg); return true; }
         try {
             await react(sock, msg, '📥');
             const r = await axios.get(`https://api.vreden.my.id/api/tiktok?url=${encodeURIComponent(q)}`, AX);
             const d = r.data?.result || r.data?.data;
             const video = d?.video || d?.play || d?.url;
-            if (video) await sock.sendMessage(from, { video: { url: video }, caption: `✅ TikTok\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-            else await sendText(sock, from, '❌ Download failed', msg);
+            if (video) await sock.sendMessage(from, { video: { url: video }, caption: `✅ تيك توك\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+            else await sendText(sock, from, '❌ فشل التحميل', msg);
         } catch (e) { await sendText(sock, from, `❌ ${e.message}`, msg); }
         return true;
     }
     if (command === 'facebook' || command === 'fb') {
-        if (!q) { await sendText(sock, from, '❌ Give Facebook link', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ أرسل رابط فيسبوك', msg); return true; }
         try {
             await react(sock, msg, '📥');
             const r = await axios.get(`https://api.vreden.my.id/api/fbdownload?url=${encodeURIComponent(q)}`, AX);
             const d = r.data?.result || r.data?.data;
             const video = d?.video || d?.url || (Array.isArray(d) ? d[0]?.url : null);
-            if (video) await sock.sendMessage(from, { video: { url: video }, caption: `✅ Facebook\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-            else await sendText(sock, from, '❌ Download failed', msg);
+            if (video) await sock.sendMessage(from, { video: { url: video }, caption: `✅ فيسبوك\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+            else await sendText(sock, from, '❌ فشل التحميل', msg);
         } catch (e) { await sendText(sock, from, `❌ ${e.message}`, msg); }
         return true;
     }
     if (command === 'twitter' || command === 'x') {
-        if (!q) { await sendText(sock, from, '❌ Give Twitter/X link', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ أرسل رابط تويتر/X', msg); return true; }
         try {
             await react(sock, msg, '📥');
             const r = await axios.get(`https://api.vreden.my.id/api/twitter?url=${encodeURIComponent(q)}`, AX);
             const d = r.data?.result || r.data?.data;
             const media = d?.video || d?.url || d?.media;
-            if (media) await sock.sendMessage(from, { video: { url: media }, caption: `✅ Twitter/X\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-            else await sendText(sock, from, '❌ Download failed', msg);
+            if (media) await sock.sendMessage(from, { video: { url: media }, caption: `✅ تويتر/X\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+            else await sendText(sock, from, '❌ فشل التحميل', msg);
         } catch (e) { await sendText(sock, from, `❌ ${e.message}`, msg); }
         return true;
     }
     if (command === 'mediafire') {
-        if (!q) { await sendText(sock, from, '❌ Give MediaFire link', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ أرسل رابط ميديافاير', msg); return true; }
         try {
             const r = await axios.get(`https://api.vreden.my.id/api/mediafiredl?url=${encodeURIComponent(q)}`, AX);
             const d = r.data?.result || r.data?.data;
-            await sendText(sock, from, `📁 *MediaFire*\nName: ${d?.filename || 'file'}\nSize: ${d?.filesize || 'N/A'}\nLink: ${d?.url || d?.download || 'N/A'}`, msg);
+            await sendText(sock, from, `📁 *ميديافاير*\nالاسم: ${d?.filename || 'ملف'}\nالحجم: ${d?.filesize || 'غير معروف'}\nالرابط: ${d?.url || d?.download || 'غير متوفر'}`, msg);
         } catch (e) { await sendText(sock, from, `❌ ${e.message}`, msg); }
         return true;
     }
 
     // ── STUDENT EXTRAS ──
     if (command === 'calc') {
-        if (!q) { await sendText(sock, from, '❌ Example: .calc 2+2*5', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .calc 2+2*5', msg); return true; }
         try {
             const safe = q.replace(/[^0-9+\-*/().%\s]/g, '');
             const result = Function(`"use strict"; return (${safe})`)();
-            await sendText(sock, from, `🧮 *Result:* ${result}`, msg);
-        } catch { await sendText(sock, from, '❌ Invalid expression', msg); }
+            await sendText(sock, from, `🧮 *النتيجة:* ${result}`, msg);
+        } catch { await sendText(sock, from, '❌ تعبير غير صالح', msg); }
         return true;
     }
     if (command === 'translate' || command === 'tr') {
-        if (!q) { await sendText(sock, from, '❌ Example: .translate en|Hello world\nOr: .translate Hello world', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .translate en|Hello world\nأو: .translate Hello world', msg); return true; }
         try {
             let lang = 'en', text = q;
             const m = q.match(/^([a-z]{2})\|(.+)/i);
             if (m) { lang = m[1]; text = m[2]; }
             const r = await axios.get(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=auto|${lang}`, AX);
             const out = r.data?.responseData?.translatedText;
-            await sendText(sock, from, `🌐 *Translation (${lang})*\n\n${out || 'Failed'}`, msg);
+            await sendText(sock, from, `🌐 *الترجمة (${lang})*\n\n${out || 'فشلت الترجمة'}`, msg);
         } catch (e) { await sendText(sock, from, `❌ ${e.message}`, msg); }
         return true;
     }
     if (command === 'dictionary' || command === 'dict') {
-        if (!q) { await sendText(sock, from, '❌ Example: .dictionary hello', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .dictionary hello', msg); return true; }
         try {
             const r = await axios.get(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(q)}`, AX);
             const d = r.data?.[0];
-            const meaning = d?.meanings?.[0]?.definitions?.[0]?.definition || 'No definition';
+            const meaning = d?.meanings?.[0]?.definitions?.[0]?.definition || 'لا يوجد تعريف';
             await sendText(sock, from, `📖 *${d?.word || q}*\n\n${meaning}`, msg);
-        } catch { await sendText(sock, from, '❌ Word not found', msg); }
+        } catch { await sendText(sock, from, '❌ لم يتم العثور على الكلمة', msg); }
         return true;
     }
     if (command === 'wiki') {
-        if (!q) { await sendText(sock, from, '❌ Example: .wiki Albert Einstein', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .wiki Albert Einstein', msg); return true; }
         try {
             const r = await axios.get(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q)}`, AX);
-            await sendText(sock, from, `📚 *${r.data?.title}*\n\n${(r.data?.extract || 'No info').slice(0, 1500)}`, msg);
-        } catch { await sendText(sock, from, '❌ Not found', msg); }
+            await sendText(sock, from, `📚 *${r.data?.title}*\n\n${(r.data?.extract || 'لا توجد معلومات').slice(0, 1500)}`, msg);
+        } catch { await sendText(sock, from, '❌ غير موجود', msg); }
         return true;
     }
 
     // ── DEV EXTRAS ──
     if (command === 'hash') {
-        if (!q) { await sendText(sock, from, '❌ Example: .hash hello', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .hash hello', msg); return true; }
         const crypto = require('crypto');
         const md5 = crypto.createHash('md5').update(q).digest('hex');
         const sha = crypto.createHash('sha256').update(q).digest('hex');
-        await sendText(sock, from, `🔐 *Hash*\nMD5: \`${md5}\`\nSHA256: \`${sha}\``, msg); return true;
+        await sendText(sock, from, `🔐 *البصمة*\nMD5: \`${md5}\`\nSHA256: \`${sha}\``, msg); return true;
     }
     if (command === 'uuid') {
         const crypto = require('crypto');
@@ -1635,28 +1635,28 @@ async function handleCommands(sock, msg, sessionChatId) {
         const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%';
         let pass = '';
         for (let i = 0; i < Math.min(len, 32); i++) pass += chars[Math.floor(Math.random() * chars.length)];
-        await sendText(sock, from, `🔑 *Password:* \`${pass}\``, msg); return true;
+        await sendText(sock, from, `🔑 *كلمة المرور:* \`${pass}\``, msg); return true;
     }
     if (command === 'qr') {
-        if (!q) { await sendText(sock, from, '❌ Example: .qr https://google.com', msg); return true; }
-        await sock.sendMessage(from, { image: { url: `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(q)}` }, caption: `📱 QR Code\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+        if (!q) { await sendText(sock, from, '❌ مثال: .qr https://google.com', msg); return true; }
+        await sock.sendMessage(from, { image: { url: `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(q)}` }, caption: `📱 رمز QR\n${CONFIG.POWERED_BY}` }, { quoted: msg });
         return true;
     }
     if (command === 'shortlink' || command === 'short') {
-        if (!q) { await sendText(sock, from, '❌ Example: .short https://example.com', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .short https://example.com', msg); return true; }
         try {
             const r = await axios.get(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(q)}`, AX);
-            await sendText(sock, from, `🔗 *Short Link:*\n${r.data}`, msg);
-        } catch { await sendText(sock, from, '❌ Failed', msg); }
+            await sendText(sock, from, `🔗 *الرابط المختصر:*\n${r.data}`, msg);
+        } catch { await sendText(sock, from, '❌ فشل', msg); }
         return true;
     }
     if (command === 'github' || command === 'gh') {
-        if (!q) { await sendText(sock, from, '❌ Example: .github torvalds', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .github torvalds', msg); return true; }
         try {
             const r = await axios.get(`https://api.github.com/users/${encodeURIComponent(q)}`, AX);
             const d = r.data;
-            await sendText(sock, from, `🐙 *GitHub*\nName: ${d.name || d.login}\nBio: ${d.bio || 'N/A'}\nRepos: ${d.public_repos}\nFollowers: ${d.followers}\nURL: ${d.html_url}`, msg);
-        } catch { await sendText(sock, from, '❌ User not found', msg); }
+            await sendText(sock, from, `🐙 *غيت هب*\nالاسم: ${d.name || d.login}\nالنبذة: ${d.bio || 'لا يوجد'}\nالمستودعات: ${d.public_repos}\nالمتابِعون: ${d.followers}\nالرابط: ${d.html_url}`, msg);
+        } catch { await sendText(sock, from, '❌ لم يتم العثور على المستخدم', msg); }
         return true;
     }
 
@@ -1667,49 +1667,49 @@ async function handleCommands(sock, msg, sessionChatId) {
             const r = await axios.get(`https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=Pakistan&method=1`, AX);
             const t = r.data?.data?.timings;
             if (!t) throw new Error('fail');
-            await sendText(sock, from, `🕌 *Prayer Times — ${city}*\n\nFajr: ${t.Fajr}\nDhuhr: ${t.Dhuhr}\nAsr: ${t.Asr}\nMaghrib: ${t.Maghrib}\nIsha: ${t.Isha}`, msg);
-        } catch { await sendText(sock, from, '❌ Could not fetch prayer times', msg); }
+            await sendText(sock, from, `🕌 *مواقيت الصلاة — ${city}*\n\nالفجر: ${t.Fajr}\nالظهر: ${t.Dhuhr}\nالعصر: ${t.Asr}\nالمغرب: ${t.Maghrib}\nالعشاء: ${t.Isha}`, msg);
+        } catch { await sendText(sock, from, '❌ تعذّر جلب مواقيت الصلاة', msg); }
         return true;
     }
     if (command === 'hijri') {
         try {
             const r = await axios.get('https://api.aladhan.com/v1/gToH', AX);
             const d = r.data?.data?.hijri;
-            await sendText(sock, from, `🌙 *Hijri Date*\n${d?.day} ${d?.month?.en} ${d?.year} AH\n${d?.weekday?.en || ''}`, msg);
-        } catch { await sendText(sock, from, '❌ Failed', msg); }
+            await sendText(sock, from, `🌙 *التاريخ الهجري*\n${d?.day} ${d?.month?.ar || d?.month?.en} ${d?.year} هـ\n${d?.weekday?.ar || d?.weekday?.en || ''}`, msg);
+        } catch { await sendText(sock, from, '❌ فشل', msg); }
         return true;
     }
 
     // ── MEDIA CONVERT ──
     if (command === 'toimg' || command === 'toimage') {
-        await sendText(sock, from, '🖼️ Reply to a sticker with .toimg to convert it to image.', msg); return true;
+        await sendText(sock, from, '🖼️ ردّ على ملصق بالأمر .toimg لتحويله إلى صورة.', msg); return true;
     }
     if (command === 'tovideo') {
-        await sendText(sock, from, '🎬 Reply to a sticker/gif with .tovideo', msg); return true;
+        await sendText(sock, from, '🎬 ردّ على ملصق/صورة متحركة بالأمر .tovideo', msg); return true;
     }
     if (command === 'tomp3') {
-        await sendText(sock, from, '🎵 Reply to a video with .tomp3 to extract audio.', msg); return true;
+        await sendText(sock, from, '🎵 ردّ على فيديو بالأمر .tomp3 لاستخراج الصوت.', msg); return true;
     }
     if (command === 'sticker' || command === 's') {
-        await sendText(sock, from, '🎨 Reply to an image/video with .sticker to make a sticker.', msg); return true;
+        await sendText(sock, from, '🎨 ردّ على صورة/فيديو بالأمر .sticker لصنع ملصق.', msg); return true;
     }
     if (command === 'steal') {
-        await sendText(sock, from, '🥷 Reply to a sticker with .steal to take it.', msg); return true;
+        await sendText(sock, from, '🥷 ردّ على ملصق بالأمر .steal لأخذه.', msg); return true;
     }
 
     // ── GROUP EXTRAS ──
     if (command === 'poll' && isGroup) {
-        if (!q || !q.includes('|')) { await sendText(sock, from, '❌ Example: .poll Best color?|Red|Blue|Green', msg); return true; }
+        if (!q || !q.includes('|')) { await sendText(sock, from, '❌ مثال: .poll أفضل لون؟|أحمر|أزرق|أخضر', msg); return true; }
         const parts = q.split('|').map(s => s.trim());
         const name = parts[0];
         const values = parts.slice(1).slice(0, 12);
-        if (values.length < 2) { await sendText(sock, from, '❌ Need at least 2 options', msg); return true; }
+        if (values.length < 2) { await sendText(sock, from, '❌ تحتاج خيارين على الأقل', msg); return true; }
         await sock.sendMessage(from, { poll: { name, values, selectableCount: 1 } });
         return true;
     }
     if (command === 'announce' && isGroup && isAdmin) {
-        if (!q) { await sendText(sock, from, '❌ Write announcement text', msg); return true; }
-        await sock.sendMessage(from, { text: `📢 *ANNOUNCEMENT*\n\n${q}\n\n${CONFIG.POWERED_BY}`, mentions: allJids });
+        if (!q) { await sendText(sock, from, '❌ اكتب نص الإعلان', msg); return true; }
+        await sock.sendMessage(from, { text: `📢 *إعلان*\n\n${q}\n\n${CONFIG.POWERED_BY}`, mentions: allJids });
         return true;
     }
 
@@ -1718,7 +1718,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         try {
             const r = await axios.get('https://meme-api.com/gimme', AX);
             await sock.sendMessage(from, { image: { url: r.data.url }, caption: `😂 ${r.data.title}\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-        } catch { await sendText(sock, from, '❌ Meme failed', msg); }
+        } catch { await sendText(sock, from, '❌ فشل جلب الميم', msg); }
         return true;
     }
     if (command === 'guess' || command === 'quiz') {
@@ -1737,72 +1737,72 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'fact') {
         try {
             const r = await axios.get('https://uselessfacts.jsph.pl/api/v2/facts/random', AX);
-            await sendText(sock, from, `🧠 *Fact*\n\n${r.data?.text || 'No fact'}`, msg);
-        } catch { await sendText(sock, from, '❌ Failed', msg); }
+            await sendText(sock, from, `🧠 *معلومة*\n\n${r.data?.text || 'لا توجد معلومة'}`, msg);
+        } catch { await sendText(sock, from, '❌ فشل', msg); }
         return true;
     }
     if (command === 'advice') {
         try {
             const r = await axios.get('https://api.adviceslip.com/advice', AX);
-            await sendText(sock, from, `💡 *Advice*\n\n${r.data?.slip?.advice || 'Stay positive!'}`, msg);
-        } catch { await sendText(sock, from, '💡 Stay positive and keep going!', msg); }
+            await sendText(sock, from, `💡 *نصيحة*\n\n${r.data?.slip?.advice || 'خليك إيجابي!'}`, msg);
+        } catch { await sendText(sock, from, '💡 خليك إيجابي وواصل!', msg); }
         return true;
     }
     if (command === 'pickup') {
         const lines = [
-            'Are you a magician? Because whenever I look at you, everyone else disappears.',
-            'Do you have a map? I keep getting lost in your eyes.',
-            'Is your name Google? Because you have everything I\'m searching for.',
-            'Are you Wi-Fi? Because I feel a connection.'
+            'هل أنت ساحر؟ لأنه كلما نظرت إليك اختفى كل من حولي.',
+            'هل عندك خريطة؟ لأني أضيع في عيونك دائماً.',
+            'هل اسمك قوقل؟ لأن فيك كل شيء أبحث عنه.',
+            'هل أنت واي فاي؟ لأني أشعر باتصال قوي بيننا.'
         ];
         await sendText(sock, from, `💘 ${lines[Math.floor(Math.random() * lines.length)]}`, msg); return true;
     }
     if (command === 'roast') {
         const lines = [
-            'You are proof that evolution can go in reverse.',
-            'Somewhere out there, a tree is tirelessly producing oxygen for you. You owe it an apology.',
-            'You have something on your chin... no, the third one down.',
-            'Light travels faster than sound, which is why you seemed bright until you spoke.'
+            'أنت دليل حي أن التطور ممكن يمشي بالعكس.',
+            'في مكان ما من العالم، توجد شجرة تتعب وتنتج الأكسجين من أجلك. أنت مدين لها باعتذار.',
+            'عندك شيء على ذقنك... لا، الذقن الثالثة اللي تحت.',
+            'الضوء أسرع من الصوت، عشان كده كنت تبدو ذكياً لحد ما اتكلمت.'
         ];
         await sendText(sock, from, `🔥 ${lines[Math.floor(Math.random() * lines.length)]}`, msg); return true;
     }
     if (command === 'compliment') {
         const lines = [
-            'You are awesome, never forget that!',
-            'Your energy is contagious in the best way.',
-            'You make the world a better place just by being in it.',
-            'You have a great sense of humor!'
+            'أنت رائع، لا تنسى ذلك أبداً!',
+            'طاقتك معدية بأحلى طريقة.',
+            'وجودك يجعل العالم مكاناً أفضل.',
+            'عندك حس فكاهة جميل!'
         ];
         await sendText(sock, from, `💖 ${lines[Math.floor(Math.random() * lines.length)]}`, msg); return true;
     }
     if (command === 'flip') {
-        await sendText(sock, from, Math.random() > 0.5 ? '🪙 Heads' : '🪙 Tails', msg); return true;
+        await sendText(sock, from, Math.random() > 0.5 ? '🪙 صورة' : '🪙 كتابة', msg); return true;
     }
     if (command === 'roll') {
         const n = parseInt(q) || 6;
-        await sendText(sock, from, `🎲 You rolled: *${Math.floor(Math.random() * n) + 1}* (1-${n})`, msg); return true;
+        await sendText(sock, from, `🎲 رميت: *${Math.floor(Math.random() * n) + 1}* (1-${n})`, msg); return true;
     }
     if (command === 'ship') {
         const p = q.split(/[|&+,]/).map(s => s.trim()).filter(Boolean);
-        if (p.length < 2) { await sendText(sock, from, '❌ Example: .ship Ali|Sara', msg); return true; }
+        if (p.length < 2) { await sendText(sock, from, '❌ مثال: .ship علي|سارة', msg); return true; }
         const score = Math.floor(Math.random() * 101);
-        await sendText(sock, from, `💘 *Ship*\n${p[0]} ❤️ ${p[1]}\nLove Meter: *${score}%*`, msg); return true;
+        await sendText(sock, from, `💘 *التوافق*\n${p[0]} ❤️ ${p[1]}\nمقياس الحب: *${score}%*`, msg); return true;
     }
     if (command === 'lovemeter') {
-        if (!q) { await sendText(sock, from, '❌ Example: .lovemeter Ali', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .lovemeter علي', msg); return true; }
         const score = Math.floor(Math.random() * 101);
-        await sendText(sock, from, `❤️ Love Meter for *${q}*: *${score}%*`, msg); return true;
+        await sendText(sock, from, `❤️ مقياس الحب لـ *${q}*: *${score}%*`, msg); return true;
     }
     if (command === 'truth') {
-        const list = ['What is your biggest fear?', 'What is the most embarrassing thing you have done?', 'Who was your first crush?', 'What secret have you never told anyone?'];
-        await sendText(sock, from, `🔵 *Truth*\n${list[Math.floor(Math.random() * list.length)]}`, msg); return true;
+        const list = ['ما هو أكبر مخاوفك؟', 'ما هو أكثر موقف محرج حصل لك؟', 'من كان أول شخص أعجبت به؟', 'ما هو السر الذي لم تخبر به أحداً من قبل؟'];
+        await sendText(sock, from, `🔵 *صراحة*\n${list[Math.floor(Math.random() * list.length)]}`, msg); return true;
     }
     if (command === 'dare') {
-        const list = ['Send a funny voice note', 'Change your status for 1 hour', 'Text your crush "Hi"', 'Do 10 push-ups'];
-        await sendText(sock, from, `🔴 *Dare*\n${list[Math.floor(Math.random() * list.length)]}`, msg); return true;
+        const list = ['أرسل ملاحظة صوتية مضحكة', 'غيّر حالتك لمدة ساعة', 'أرسل "مرحباً" للشخص الذي تعجب به', 'اعمل 10 تمارين ضغط'];
+        await sendText(sock, from, `🔴 *تحدي*\n${list[Math.floor(Math.random() * list.length)]}`, msg); return true;
     }
     if (command === 'emojimix') {
-        await sendText(sock, from, '😀 Example: .emojimix 😀+🔥\n(Feature needs emoji mix API)', msg); return true;
+        await sendText(sock, from, '😀 مثال: .emojimix 😀+🔥\n(الميزة تحتاج واجهة خلط الرموز)', msg); return true;
     }
 
     // ── DPZ + MORE ──
@@ -1813,22 +1813,22 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'randomdp') { await handleDpz(sock, from, msg, 'random'); return true; }
     if (command === 'wallpaper') {
         try {
-            await sock.sendMessage(from, { image: { url: `https://picsum.photos/1080/1920?random=${Date.now()}` }, caption: `🖼️ Wallpaper\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-        } catch { await sendText(sock, from, '❌ Failed', msg); }
+            await sock.sendMessage(from, { image: { url: `https://picsum.photos/1080/1920?random=${Date.now()}` }, caption: `🖼️ خلفية\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+        } catch { await sendText(sock, from, '❌ فشل', msg); }
         return true;
     }
     if (command === 'cat') {
         try {
             const r = await axios.get('https://api.thecatapi.com/v1/images/search', AX);
-            await sock.sendMessage(from, { image: { url: r.data[0].url }, caption: `🐱 Meow\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-        } catch { await sendText(sock, from, '❌ Failed', msg); }
+            await sock.sendMessage(from, { image: { url: r.data[0].url }, caption: `🐱 مياو\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+        } catch { await sendText(sock, from, '❌ فشل', msg); }
         return true;
     }
     if (command === 'dog') {
         try {
             const r = await axios.get('https://dog.ceo/api/breeds/image/random', AX);
-            await sock.sendMessage(from, { image: { url: r.data.message }, caption: `🐶 Woof\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-        } catch { await sendText(sock, from, '❌ Failed', msg); }
+            await sock.sendMessage(from, { image: { url: r.data.message }, caption: `🐶 هوهو\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+        } catch { await sendText(sock, from, '❌ فشل', msg); }
         return true;
     }
 
@@ -1847,7 +1847,7 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (!q) {
-            await sendText(sock, from, '❌ Example:\n.ai Who are you?\n.gpt Explain gravity', msg);
+            await sendText(sock, from, '❌ مثال:\n.ai من أنت؟\n.gpt اشرح الجاذبية', msg);
             return true;
         }
         await handleGeminiAI(sock, from, msg, q);
@@ -1855,7 +1855,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     }
     if (command === 'imagine') {
         if (!q) {
-            await sendText(sock, from, '❌ Example: .imagine a cat astronaut in space', msg);
+            await sendText(sock, from, '❌ مثال: .imagine قطة رائدة فضاء', msg);
             return true;
         }
         // Free image gen via Pollinations (no key needed)
@@ -1864,10 +1864,10 @@ async function handleCommands(sock, msg, sessionChatId) {
             const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(q)}?width=1024&height=1024&nologo=true`;
             await sock.sendMessage(from, {
                 image: { url },
-                caption: `🎨 *Itachi AI Image*\nPrompt: ${q}\n${CONFIG.POWERED_BY}`
+                caption: `🎨 *صورة ايتاشي AI*\nالوصف: ${q}\n${CONFIG.POWERED_BY}`
             }, { quoted: msg });
         } catch (e) {
-            await sendText(sock, from, `❌ Image failed: ${e.message}`, msg);
+            await sendText(sock, from, `❌ فشل إنشاء الصورة: ${e.message}`, msg);
         }
         return true;
     }
@@ -1876,30 +1876,30 @@ async function handleCommands(sock, msg, sessionChatId) {
         try {
             const r = await axios.get(`https://wttr.in/${encodeURIComponent(city)}?format=j1`, AX);
             const c = r.data?.current_condition?.[0];
-            await sendText(sock, from, `🌤️ *Weather — ${city}*\nTemp: ${c?.temp_C}°C\nFeels: ${c?.FeelsLikeC}°C\nHumidity: ${c?.humidity}%\nDesc: ${c?.weatherDesc?.[0]?.value}`, msg);
-        } catch { await sendText(sock, from, '❌ Weather fetch failed', msg); }
+            await sendText(sock, from, `🌤️ *الطقس — ${city}*\nالحرارة: ${c?.temp_C}°م\nالإحساس: ${c?.FeelsLikeC}°م\nالرطوبة: ${c?.humidity}%\nالوصف: ${c?.weatherDesc?.[0]?.value}`, msg);
+        } catch { await sendText(sock, from, '❌ فشل جلب الطقس', msg); }
         return true;
     }
     if (command === 'news') {
         try {
             const r = await axios.get('https://www.reddit.com/r/worldnews/top.json?limit=5', { timeout: 20000, headers: { 'User-Agent': 'ItachiMD/1.0' } });
             const posts = r.data?.data?.children || [];
-            let t = '📰 *Top News*\n\n';
+            let t = '📰 *أهم الأخبار*\n\n';
             posts.forEach((p, i) => { t += `${i + 1}. ${p.data.title}\n`; });
             await sendText(sock, from, t, msg);
-        } catch { await sendText(sock, from, '❌ News failed', msg); }
+        } catch { await sendText(sock, from, '❌ فشل جلب الأخبار', msg); }
         return true;
     }
     if (command === 'crypto') {
         try {
             const r = await axios.get('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd', AX);
             const d = r.data;
-            await sendText(sock, from, `₿ *Crypto*\nBTC: $${d.bitcoin?.usd}\nETH: $${d.ethereum?.usd}\nSOL: $${d.solana?.usd}`, msg);
-        } catch { await sendText(sock, from, '❌ Crypto failed', msg); }
+            await sendText(sock, from, `₿ *العملات الرقمية*\nBTC: $${d.bitcoin?.usd}\nETH: $${d.ethereum?.usd}\nSOL: $${d.solana?.usd}`, msg);
+        } catch { await sendText(sock, from, '❌ فشل جلب أسعار العملات', msg); }
         return true;
     }
     if (command === 'currency') {
-        if (!q) { await sendText(sock, from, '❌ Example: .currency 100 USD PKR', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .currency 100 USD PKR', msg); return true; }
         try {
             const parts = q.trim().split(/\s+/);
             const amount = parseFloat(parts[0]) || 1;
@@ -1909,26 +1909,26 @@ async function handleCommands(sock, msg, sessionChatId) {
             const rate = r.data?.rates?.[toC];
             if (!rate) throw new Error('Invalid currency');
             await sendText(sock, from, `💱 *${amount} ${fromC}* = *${(amount * rate).toFixed(2)} ${toC}*`, msg);
-        } catch { await sendText(sock, from, '❌ Currency conversion failed', msg); }
+        } catch { await sendText(sock, from, '❌ فشل تحويل العملات', msg); }
         return true;
     }
 
     // ── AUTO SAFETY (group non-admin) ──
     if (isGroup && botAdmin && !isAdmin && !isFromMe) {
         if (settings.antigali && hasGali(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *ABUSIVE LANGUAGE!*\n❌ KICK!\n${CONFIG.POWERED_BY}`, mentions: [sender] });
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *لغة مسيئة!*\n❌ طرد!\n${CONFIG.POWERED_BY}`, mentions: [sender] });
             await new Promise(r => setTimeout(r, 800));
             try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
             return true;
         }
         if (settings.antiemoji && isEmojiOnly(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *Emoji-only messages not allowed!*\n❌ KICK!`, mentions: [sender] });
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *رسائل الرموز فقط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
             await new Promise(r => setTimeout(r, 800));
             try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
             return true;
         }
         if (settings.antilink && /(https?:\/\/|www\.|t\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *Links are not allowed!*\n❌ KICK!`, mentions: [sender] });
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *الروابط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
             await new Promise(r => setTimeout(r, 800));
             try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
             return true;
