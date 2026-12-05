@@ -942,15 +942,15 @@ tgBot.onText(/^\/help(?:@\w+)?$/i, async (msg) => {
 *WhatsApp (after connect)*
 \`\`\`
 .menu      Full command list
-.ai        Awais AI (Gemini)
+.ai        Itachi AI (Gemini)
 .imagine   AI image
 .vv        Unlock view-once
 \`\`\`
 
 Identity
 \`\`\`
-Name    : Awais AI
-Creator : Awais Mayo Hacker
+Name    : Itachi AI
+Creator : Itachi (249120591509)
 \`\`\``,
     { parse_mode: 'Markdown', reply_markup: backKeyboard() });
 });
@@ -1194,7 +1194,7 @@ Categories
 \`\`\`
 General | YouTube | Download
 Student | Developer | Islamic
-Awais Tools | Anti | Group
+Itachi Tools | Anti | Group
 Fun | DPZ | AI
 \`\`\`
 
@@ -1204,7 +1204,7 @@ Fun | DPZ | AI
     }
     if (data === 'act_ai') {
         await tgBot.editMessageText(
-`🤖 *AWAIS AI*
+`🤖 *ITACHI AI*
 
 Powered by Google Gemini (free key)
 
@@ -1218,8 +1218,8 @@ Powered by Google Gemini (free key)
 
 Identity
 \`\`\`
-Name    : Awais AI
-Creator : Awais Mayo Hacker
+Name    : Itachi AI
+Creator : Itachi (249120591509)
 \`\`\`
 
 Put key in .env:
@@ -1328,7 +1328,7 @@ function restoreTelegramSessions() {
 
 function notifyOwnerStarted() {
     if (!OWNER_CHAT_ID) return;
-    tgBot.sendMessage(OWNER_CHAT_ID, '✅ *AWAIS X MD is online*\n\nSaved sessions reconnect by themselves. Use /stats for details.', { parse_mode: 'Markdown' })
+    tgBot.sendMessage(OWNER_CHAT_ID, '✅ *ITACHI MD is online*\n\nSaved sessions reconnect by themselves. Use /stats for details.', { parse_mode: 'Markdown' })
         .catch(e => console.log(`⚠️ Could not message the owner (Chat ID ${OWNER_CHAT_ID}): ${String(e && e.message).slice(0, 90)}\n   -> open your bot in Telegram and press /start once, and check that the ID is YOUR user ID (@userinfobot).`));
 }
 
