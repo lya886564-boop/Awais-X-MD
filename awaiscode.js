@@ -497,6 +497,33 @@ async function handleIp(sock, from, msg, q) {
 }
 
 // ── ISLAMIC ───────────────────────────────────────
+// Normalize an Arabic name for comparison: strip tashkeel/diacritics, unify alef forms, ى→ي, ة→ه
+function normalizeArabicName(s) {
+    return (s || '')
+        .replace(/[ً-ٰٟۖ-ۭ]/g, '')
+        .replace(/ـ/g, '')
+        .replace(/[إأآٱ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+// Find a surah by its Arabic name exactly as typed (with or without the leading ال, e.g. الأنفال or انفال).
+// Returns the surah entry only when exactly one surah matches, otherwise null.
+function findSurahByArabicName(typed) {
+    const t = normalizeArabicName(typed);
+    if (!t) return null;
+    const tNoAl = t.startsWith('ال') ? t.slice(2) : t;
+    const hits = QURAN_SURAHS.filter(s => {
+        const n = normalizeArabicName(s.ar);
+        const nNoAl = n.startsWith('ال') ? n.slice(2) : n;
+        return t === n || tNoAl === nNoAl;
+    });
+    return hits.length === 1 ? hits[0] : null;
+}
+
 async function handleSurah(sock, from, msg, query) {
     if (!query) {
         await sendText(sock, from, '❌ اكتب رقم السورة أو اسمها!\n*مثال:* .سورة 1 أو .سورة الفاتحة\nلعرض كل السور اكتب: .قائمة_السور', msg);
@@ -2218,6 +2245,17 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (aiOn && !hasPrefix && !isFromMe && text) {
         await handleGeminiAI(sock, from, msg, text);
         return true;
+    }
+
+    // ── SURAH BY NAME: typing the prefix + a surah's Arabic name (e.g. .الانفال) opens that surah directly.
+    // Fallback only — every real command, Arabic alias and popular-surah shortcut above has already matched
+    // (or not) by now, so existing commands always win over a surah name.
+    if (hasPrefix && command) {
+        const byName = findSurahByArabicName(command) || findSurahByArabicName(cmd.slice(PREFIX.length));
+        if (byName) {
+            await handleSurah(sock, from, msg, String(byName.num));
+            return true;
+        }
     }
     return false; // not handled
 }
