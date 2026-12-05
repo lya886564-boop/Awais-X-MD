@@ -18,6 +18,8 @@ let ytdl = null;
 try { ytdl = require('@distube/ytdl-core'); } catch {}
 let playdl = null;
 try { playdl = require('play-dl'); } catch {}
+let Jimp = null;
+try { Jimp = require('jimp'); } catch {}
 
 const yt = require('./lib/youtube');
 const { toAudio } = require('./lib/converter');
@@ -153,6 +155,7 @@ const MENU_SECTIONS = [
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز"]],
+    ["ألعاب_أنمي", ["تخمين","مسابقة"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
 ];
@@ -883,6 +886,170 @@ async function handleGeminiAI(sock, from, msg, userText) {
 }
 
 // ── MAIN COMMAND HANDLER ──────────────────────────
+// ── ANIME GAMES (eye guess + trivia) ──────────────
+// One round per chat at a time, state kept in memory only. While a round is
+// active, plain (no-prefix) messages in that chat are guesses — they are
+// checked in handleCommands BEFORE the always-on AI path.
+const activeGames = new Map(); // chatJid -> game
+
+function normalizeAnswer(t) {
+    return String(t || '')
+        .toLowerCase()
+        .replace(/[ً-ٰٟ]/g, '')
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه')
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function decodeHtmlEntities(s) {
+    return String(s || '')
+        .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCharCode(parseInt(n, 16)))
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&');
+}
+
+function endGame(chatJid) {
+    const g = activeGames.get(chatJid);
+    if (g) { clearTimeout(g.timer); activeGames.delete(chatJid); }
+    return g;
+}
+
+async function startGuessGame(sock, from, msg) {
+    if (activeGames.has(from)) {
+        await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على التحدي الحالي، أو اكتب .تخمين ايقاف عشان توقفها', msg);
+        return;
+    }
+    if (!Jimp) {
+        await sendText(sock, from, '❌ لعبة التخمين ما متاحة هسه، جرب تاني بعد شوية', msg);
+        return;
+    }
+    await react(sock, msg, '👀');
+    try {
+        // Random popular character from Jikan (MyAnimeList) — free, no key
+        const page = 1 + Math.floor(Math.random() * 5);
+        const r = await axios.get(`https://api.jikan.moe/v4/top/characters?page=${page}`, { ...AX, timeout: 20000 });
+        const list = r.data?.data || [];
+        if (!list.length) throw new Error('no characters');
+        const ch = list[Math.floor(Math.random() * list.length)];
+        const imgUrl = ch.images?.jpg?.image_url || ch.images?.jpg?.large_image_url;
+        if (!imgUrl || !ch.name) throw new Error('no image');
+        // Anime title (best effort — the list endpoint does not include it)
+        let anime = '';
+        try {
+            const full = await axios.get(`https://api.jikan.moe/v4/characters/${ch.mal_id}`, { ...AX, timeout: 15000 });
+            anime = full.data?.data?.anime?.[0]?.anime?.title || '';
+        } catch {}
+        // Download the portrait and crop the eyes strip (face band ~22-40% height)
+        const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 20000 });
+        const fullBuf = Buffer.from(imgRes.data);
+        const img = await Jimp.read(fullBuf);
+        const W = img.bitmap.width, H = img.bitmap.height;
+        const cropBuf = await img.clone()
+            .crop(Math.round(W * 0.10), Math.round(H * 0.22), Math.round(W * 0.80), Math.round(H * 0.18))
+            .resize(720, Jimp.AUTO)
+            .getBufferAsync(Jimp.MIME_JPEG);
+        const accepted = new Set([normalizeAnswer(ch.name)]);
+        const first = String(ch.name).trim().split(/\s+/)[0];
+        if (first && first.length >= 3) accepted.add(normalizeAnswer(first));
+        for (const nick of (ch.nicknames || [])) { const n = normalizeAnswer(nick); if (n) accepted.add(n); }
+        const game = { type: 'guess', answer: ch.name, anime, accepted: [...accepted], fullBuf, timer: null };
+        game.timer = setTimeout(async () => {
+            if (!activeGames.has(from)) return;
+            activeGames.delete(from);
+            try {
+                await sock.sendMessage(from, {
+                    image: game.fullBuf,
+                    caption: `⏰ انتهى الوقت! ما في زول عرفها\nالشخصية كانت: *${game.answer}*${game.anime ? `\nمن أنمي: ${game.anime}` : ''}\nالعب تاني: .تخمين`
+                });
+            } catch {}
+        }, 60000);
+        activeGames.set(from, game);
+        await sock.sendMessage(from, {
+            image: cropBuf,
+            caption: `👀 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟ دي صورة عيونها بس!\n\n✍️ اكتب الاسم في رسالة عادية\n⏰ عندك 60 ثانية`
+        }, { quoted: msg });
+    } catch (e) {
+        await sendText(sock, from, '❌ ما قدرت أبدأ اللعبة هسه (مشكلة في الاتصال)، جرب .تخمين تاني بعد شوية', msg);
+    }
+}
+
+const QUIZ_LETTERS = ['أ', 'ب', 'ج', 'د'];
+
+async function startQuizGame(sock, from, msg) {
+    if (activeGames.has(from)) {
+        await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على السؤال الحالي، أو اكتب .مسابقة ايقاف عشان توقفها', msg);
+        return;
+    }
+    await react(sock, msg, '🎌');
+    try {
+        // One anime question from Open Trivia DB (category 31) — free, no key
+        const r = await axios.get('https://opentdb.com/api.php?amount=1&category=31&type=multiple', { ...AX, timeout: 15000 });
+        const item = r.data?.results?.[0];
+        if (!item) throw new Error('no question');
+        const correct = decodeHtmlEntities(item.correct_answer);
+        const options = [correct, ...(item.incorrect_answers || []).map(decodeHtmlEntities)];
+        for (let i = options.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [options[i], options[j]] = [options[j], options[i]];
+        }
+        const game = { type: 'quiz', answer: correct, correctIdx: options.indexOf(correct), timer: null };
+        game.timer = setTimeout(async () => {
+            if (!activeGames.has(from)) return;
+            activeGames.delete(from);
+            try {
+                await sock.sendMessage(from, { text: `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${QUIZ_LETTERS[game.correctIdx]}) ${game.answer}*\nالعب تاني: .مسابقة` });
+            } catch {}
+        }, 60000);
+        activeGames.set(from, game);
+        const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
+        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${decodeHtmlEntities(item.question)}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية`, msg);
+    } catch (e) {
+        await sendText(sock, from, '❌ ما قدرت أجيب سؤال هسه (مشكلة في الاتصال)، جرب .مسابقة تاني بعد شوية', msg);
+    }
+}
+
+// Returns true when the guess was correct (round ended with a winner).
+async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
+    const game = activeGames.get(from);
+    if (!game) return false;
+    const guess = normalizeAnswer(rawText);
+    if (!guess) return false;
+    let correct = false;
+    if (game.type === 'guess') {
+        correct = game.accepted.includes(guess);
+    } else if (game.type === 'quiz') {
+        const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
+        if (guess.length === 1 && letterMap[guess] !== undefined) correct = letterMap[guess] === game.correctIdx;
+        else correct = guess === normalizeAnswer(game.answer);
+    }
+    if (!correct) return false;
+    endGame(from);
+    if (game.type === 'guess') {
+        try {
+            await sock.sendMessage(from, {
+                image: game.fullBuf,
+                caption: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالشخصية: *${game.answer}*${game.anime ? `\nمن أنمي: ${game.anime}` : ''}`,
+                mentions: [sender]
+            });
+        } catch {
+            await sendText(sock, from, `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالشخصية: *${game.answer}*`, msg);
+        }
+    } else {
+        await sock.sendMessage(from, {
+            text: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالإجابة: *${game.answer}*`,
+            mentions: [sender]
+        });
+    }
+    return true;
+}
+
 async function handleCommands(sock, msg, sessionChatId) {
     const from = msg.key.remoteJid;
     const isGroup = from.endsWith('@g.us');
@@ -912,7 +1079,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','سرقة_ملصق':'steal',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
     };
@@ -1554,6 +1721,19 @@ async function handleCommands(sock, msg, sessionChatId) {
         } catch { await sendText(sock, from, '❌ Meme failed', msg); }
         return true;
     }
+    if (command === 'guess' || command === 'quiz') {
+        const stopWords = ['stop', 'off', 'ايقاف', 'إيقاف', 'وقف'];
+        if (stopWords.includes(q.toLowerCase()) || stopWords.includes(q)) {
+            if (!activeGames.has(from)) { await sendText(sock, from, 'ℹ️ ما في لعبة شغالة هسه', msg); return true; }
+            if (!(isFromMe || isAdmin)) { await sendText(sock, from, '🔒 إيقاف اللعبة للمالك أو مشرفي المجموعة بس', msg); return true; }
+            endGame(from);
+            await sendText(sock, from, '🛑 تم إيقاف اللعبة', msg);
+            return true;
+        }
+        if (command === 'guess') await startGuessGame(sock, from, msg);
+        else await startQuizGame(sock, from, msg);
+        return true;
+    }
     if (command === 'fact') {
         try {
             const r = await axios.get('https://uselessfacts.jsph.pl/api/v2/facts/random', AX);
@@ -1753,6 +1933,12 @@ async function handleCommands(sock, msg, sessionChatId) {
             try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
             return true;
         }
+    }
+
+    // ── ANIME GAMES: while a round is active, plain messages are guesses (checked before the AI) ──
+    if (!hasPrefix && !isFromMe && text && activeGames.has(from)) {
+        await checkGameGuess(sock, from, msg, sender, senderN, text);
+        return true;
     }
 
     // ── AI ALWAYS-ON: in chats switched on with .ai تفعيل, plain messages (no prefix) go to the AI ──
