@@ -107,19 +107,19 @@ function isEmojiOnly(t) {
 
 // Jokes & Quotes
 const JOKES = [
-    "Teacher: Future use karo sentence mein!\nStudent: Main future mein school nahi aaunga! 😂",
-    "Doctor: Kya problem hai?\nAadmi: Main invisible hun!\nDoctor: Next patient! 😂",
-    "Wife: Prove karo pyaar karte ho!\nHusband: Maine remote uthaya! 😂",
-    "Beta: Papa first aaya main!\nPapa: Class mein?\nBeta: Ghar mein! 😂",
-    "Teacher: Tumhara homework kahan hai?\nStudent: Homework ne mujhe complete kar diya! 😂"
+    "المعلم: استخدم كلمة «المستقبل» في جملة!\nالتلميذ: في المستقبل لن آتي إلى المدرسة! 😂",
+    "الدكتور: ما مشكلتك؟\nالرجل: أنا غير مرئي!\nالدكتور: المريض التالي! 😂",
+    "الزوجة: أثبت لي أنك تحبني!\nالزوج: أنا تنازلت لك عن الريموت! 😂",
+    "الابن: يا أبي، جئت الأول!\nالأب: في الفصل؟\nالابن: في البيت! 😂",
+    "المعلم: أين واجبك المنزلي؟\nالتلميذ: الواجب هو الذي أكملني أنا! 😂"
 ];
 
 const QUOTES = [
-    "⚡ *Sapne wo nahi jo sote waqt aate hain, sapne wo hain jo sone nahi dete!*\n— A.P.J Abdul Kalam",
-    "⚡ *Haar tabhi hoti hai jab tum khud haar maan lo!*",
-    "⚡ *Jo girne ke baad uthna jaanta hai wahi aage jaata hai!*",
-    "⚡ *Mushkilein manzil tak pahuncha deti hain!*",
-    "⚡ *Success ka raaz: Roz thoda sa mehnat karo.*"
+    "⚡ *الأحلام ليست تلك التي تراها وأنت نائم، بل هي التي لا تدعك تنام!*\n— أ. ب. ج. عبد الكلام",
+    "⚡ *الهزيمة لا تحدث إلا عندما تعترف أنت بها بنفسك!*",
+    "⚡ *من يعرف كيف ينهض بعد السقوط هو من يتقدّم إلى الأمام!*",
+    "⚡ *المصاعب هي التي توصلك إلى هدفك!*",
+    "⚡ *سر النجاح: اجتهد قليلاً كل يوم.*"
 ];
 
 // Random emojis for autoreact / status react
