@@ -254,6 +254,7 @@ class Session {
     async _reportDeleted(sock, key) {
         const settings = getSessionSettings(this.chatId);
         if (!settings.antidelete) return;
+        if (key.remoteJid.endsWith('@g.us') && !(Array.isArray(settings.activeGroups) && settings.activeGroups.includes(key.remoteJid))) return; // bot is off in this group
         const old = getCachedMessage(this.chatId, key.remoteJid, key.id);
         if (!old || (old.key && old.key.fromMe)) return;
         const dedupe = key.remoteJid + '_' + key.id;
@@ -289,6 +290,7 @@ class Session {
     // Anti-edit notice (shows the text before and after)
     async _reportEdited(sock, key, edited) {
         const settings = getSessionSettings(this.chatId);
+        if (key.remoteJid.endsWith('@g.us') && !(Array.isArray(settings.activeGroups) && settings.activeGroups.includes(key.remoteJid))) return; // bot is off in this group
         const old = getCachedMessage(this.chatId, key.remoteJid, key.id);
         const newText = textOfMessage(unwrapMessage(edited));
         if (!old || !newText) return;
