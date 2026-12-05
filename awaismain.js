@@ -92,7 +92,7 @@ const sessions = {}; // chatId -> Session instance
 
 // ── Welcome message ───────────────────────────────
 function welcomeMsg(name, group) {
-    return `🎉 *Welcome* @${name}!\n\nGroup: *${group}*\n\nType *.menu* for commands\n${CONFIG.POWERED_BY || '⚡ 𝐀𝐰𝐚𝐢𝐬 𝐌𝐃 BOT'}`;
+    return `🎉 *أهلاً وسهلاً* @${name}!\n\nالمجموعة: *${group}*\n\nاكتب *.menu* لعرض الأوامر\n${CONFIG.POWERED_BY || '⚡ 𝐀𝐰𝐚𝐢𝐬 𝐌𝐃 BOT'}`;
 }
 
 // ── Pairing helpers ───────────────────────────────
@@ -266,21 +266,21 @@ class Session {
         const m = unwrapMessage(old.message);
         const text = textOfMessage(m);
         const footer = CONFIG.BOT_FOOTER || '';
-        let content = `🗑️ *Anti-Delete*\n\n👤 @${sender.split('@')[0]}\n`;
+        let content = `🗑️ *منع الحذف*\n\n👤 @${sender.split('@')[0]}\n`;
         const mType = ['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage', 'documentMessage'].find(t => m[t]);
         if (text && !mType) {
-            await sock.sendMessage(key.remoteJid, { text: content + `\n*Deleted Message:*\n${text}` + `\n\n${footer}`, mentions: [sender] });
+            await sock.sendMessage(key.remoteJid, { text: content + `\n*الرسالة المحذوفة:*\n${text}` + `\n\n${footer}`, mentions: [sender] });
             return;
         }
-        content += `\n*Deleted a media message*` + (text ? `\n${text}` : '');
+        content += `\n*حذف رسالة وسائط*` + (text ? `\n${text}` : '');
         await sock.sendMessage(key.remoteJid, { text: content + `\n\n${footer}`, mentions: [sender] });
         if (!mType) return;
         try {
             const buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(old, 'buffer', {},
                 { logger: require('pino')({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }).catch(() => null);
             if (!buffer) return;
-            if (mType === 'imageMessage') await sock.sendMessage(key.remoteJid, { image: buffer, caption: '🗑️ Recovered deleted image' });
-            else if (mType === 'videoMessage') await sock.sendMessage(key.remoteJid, { video: buffer, caption: '🗑️ Recovered deleted video' });
+            if (mType === 'imageMessage') await sock.sendMessage(key.remoteJid, { image: buffer, caption: '🗑️ صورة محذوفة تمت استعادتها' });
+            else if (mType === 'videoMessage') await sock.sendMessage(key.remoteJid, { video: buffer, caption: '🗑️ فيديو محذوف تمت استعادته' });
             else if (mType === 'audioMessage') await sock.sendMessage(key.remoteJid, { audio: buffer, mimetype: 'audio/ogg; codecs=opus' });
             else if (mType === 'stickerMessage') await sock.sendMessage(key.remoteJid, { sticker: buffer });
             else if (mType === 'documentMessage') await sock.sendMessage(key.remoteJid, { document: buffer, mimetype: m.documentMessage.mimetype || 'application/octet-stream', fileName: m.documentMessage.fileName || 'recovered' });
@@ -295,11 +295,11 @@ class Session {
         const newText = textOfMessage(unwrapMessage(edited));
         if (!old || !newText) return;
         if (settings.antiedit && !(old.key && old.key.fromMe)) {
-            const oldText = textOfMessage(unwrapMessage(old.message)) || '[media/old content]';
+            const oldText = textOfMessage(unwrapMessage(old.message)) || '[وسائط/محتوى قديم]';
             if (oldText !== newText) {
                 const who = (old.key && old.key.participant) || key.participant || key.remoteJid;
                 await sock.sendMessage(key.remoteJid, {
-                    text: `✏️ *Anti-Edit Detected*\n\n*Before:*\n${oldText}\n\n*After:*\n${newText}\n\n👤 @${who.split('@')[0]}`,
+                    text: `✏️ *تم رصد تعديل*\n\n*قبل:*\n${oldText}\n\n*بعد:*\n${newText}\n\n👤 @${who.split('@')[0]}`,
                     mentions: [who]
                 });
             }
@@ -750,7 +750,7 @@ The bot keeps trying and comes back by itself.
                     if (update.action === 'add' && settings.welcome) {
                         let caption = settings.welcomeMsg
                             ? settings.welcomeMsg.replace(/@user/gi, `@${name}`).replace(/@group/gi, meta.subject)
-                            : `🎉 *Welcome* @${name}!\n\nGroup: *${meta.subject}*\n\nType *.menu* to see commands`;
+                            : `🎉 *أهلاً وسهلاً* @${name}!\n\nالمجموعة: *${meta.subject}*\n\nاكتب *.menu* لعرض الأوامر`;
                         if (wImg) {
                             await this.sock.sendMessage(update.id, { image: { url: wImg }, caption, mentions: [p] });
                         } else {
@@ -761,7 +761,7 @@ The bot keeps trying and comes back by itself.
                     if (update.action === 'remove' && settings.goodbye) {
                         let caption = settings.goodbyeMsg
                             ? settings.goodbyeMsg.replace(/@user/gi, `@${name}`).replace(/@group/gi, meta.subject)
-                            : `👋 *Goodbye* @${name}\n\nWe will miss you in *${meta.subject}*`;
+                            : `👋 *وداعاً* @${name}\n\nسنفتقدك في *${meta.subject}*`;
                         await this.sock.sendMessage(update.id, { text: caption, mentions: [p] });
                     }
                 }
