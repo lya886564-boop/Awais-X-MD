@@ -50,7 +50,8 @@ function getSessionSettings(chatId) {
             goodbye: cfg.goodbye !== false,
             welcomeMsg: cfg.welcomeMsg || '',
             goodbyeMsg: cfg.goodbyeMsg || '',
-            botImg: ''
+            botImg: '',
+            activeGroups: []
         };
         let own = {};
         try { own = JSON.parse(fs.readFileSync(settingsFile(chatId), 'utf8')) || {}; } catch { /* first start: defaults */ }
@@ -909,7 +910,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','سرقة_ملصق':'steal',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
-        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce',
+        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
@@ -919,13 +920,17 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // Auto react if enabled
     const settings = getSessionSettings(sessionChatId);
-    if (settings.autoreacts && !isFromMe && text) {
+    // The bot is OFF in every group by default: it only works in groups the owner/admin switched
+    // on with .تفعيل — the list is saved per session, so it survives restarts.
+    const activeGroups = Array.isArray(settings.activeGroups) ? settings.activeGroups : [];
+    const groupActive = !isGroup || activeGroups.includes(from);
+    if (settings.autoreacts && !isFromMe && text && groupActive) {
         const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
         await react(sock, msg, emoji);
     }
 
     // Auto typing
-    if (settings.autotyping && text.startsWith('.')) {
+    if (settings.autotyping && text.startsWith('.') && groupActive) {
         try { await sock.sendPresenceUpdate('composing', from); } catch {}
     }
 
@@ -941,6 +946,27 @@ async function handleCommands(sock, msg, sessionChatId) {
             allJids = meta.participants.map(p => p.id);
         } catch {}
     }
+
+    // ── GROUP STOP / START ──
+    // .تفعيل (or just typing تفعيل) turns the bot ON in this group; .ايقاف turns it OFF again.
+    // Owner (fromMe) or a group admin only. While a group is off the bot stays fully silent there.
+    const plainWord = cmdL.replace(/^[.!]+/, '').trim();
+    const wantsStart = command === 'botstart' || (!hasPrefix && (plainWord === 'تفعيل' || plainWord === 'تشغيل'));
+    const wantsStop = command === 'botstop' || (!hasPrefix && (plainWord === 'ايقاف' || plainWord === 'إيقاف'));
+    if (isGroup && wantsStart) {
+        if (!isAdmin) return true;
+        if (!activeGroups.includes(from)) { activeGroups.push(from); setSessionSetting(sessionChatId, 'activeGroups', activeGroups); }
+        await sendText(sock, from, '✅ تم تفعيل البوت في هذه المجموعة.\nللإيقاف اكتب: .ايقاف', msg);
+        return true;
+    }
+    if (isGroup && wantsStop) {
+        if (!isAdmin) return true;
+        const gi = activeGroups.indexOf(from);
+        if (gi >= 0) { activeGroups.splice(gi, 1); setSessionSetting(sessionChatId, 'activeGroups', activeGroups); }
+        await sendText(sock, from, '🔒 تم إيقاف البوت في هذه المجموعة.\nللتفعيل من جديد اكتب: .تفعيل', msg);
+        return true;
+    }
+    if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
 
     // ── PERMISSIONS ──
     // Commands that change the bot's settings are for the OWNER of this WhatsApp account only (messages typed on the
