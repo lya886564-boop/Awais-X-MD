@@ -1155,10 +1155,6 @@ tgBot.on('callback_query', async (q) => {
     const data = q.data || '';
     try { await tgBot.answerCallbackQuery(q.id); } catch {}
 
-    if (data === 'act_home' || data === 'act_help' && false) {
-        await sendHome(id, true, mid);
-        return;
-    }
     if (data === 'act_home') {
         await sendHome(id, true, mid);
         return;
