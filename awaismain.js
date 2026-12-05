@@ -740,6 +740,7 @@ The bot keeps trying and comes back by itself.
         this.sock.ev.on('group-participants.update', async (update) => {
             try {
                 const settings = getSessionSettings(this.chatId);
+                if (!(Array.isArray(settings.activeGroups) && settings.activeGroups.includes(update.id))) return; // bot is off in this group: no welcome/goodbye
                 const meta = await this.sock.groupMetadata(update.id);
                 const wImg = settings.botImg || getBotImg();
 
