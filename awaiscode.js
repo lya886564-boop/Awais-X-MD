@@ -19,7 +19,7 @@ try { ytdl = require('@distube/ytdl-core'); } catch {}
 let playdl = null;
 try { playdl = require('play-dl'); } catch {}
 let Jimp = null;
-try { Jimp = require('jimp'); } catch {}
+try { Jimp = require('jimp').Jimp; } catch {}
 
 const yt = require('./lib/youtube');
 const { toAudio } = require('./lib/converter');
@@ -1248,10 +1248,11 @@ async function startGuessGame(sock, from, msg) {
         const fullBuf = Buffer.from(imgRes.data);
         const img = await Jimp.read(fullBuf);
         const W = img.bitmap.width, H = img.bitmap.height;
+        const cropW = Math.round(W * 0.80), cropH = Math.round(H * 0.18);
         const cropBuf = await img.clone()
-            .crop(Math.round(W * 0.10), Math.round(H * 0.22), Math.round(W * 0.80), Math.round(H * 0.18))
-            .resize(720, Jimp.AUTO)
-            .getBufferAsync(Jimp.MIME_JPEG);
+            .crop({ x: Math.round(W * 0.10), y: Math.round(H * 0.22), w: cropW, h: cropH })
+            .resize({ w: 720, h: Math.max(1, Math.round(cropH * 720 / cropW)) })
+            .getBuffer('image/jpeg');
         const accepted = new Set([normalizeAnswer(ch.name)]);
         const first = String(ch.name).trim().split(/\s+/)[0];
         if (first && first.length >= 3) accepted.add(normalizeAnswer(first));
