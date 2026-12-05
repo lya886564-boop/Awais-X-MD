@@ -927,6 +927,11 @@ async function handleCommands(sock, msg, sessionChatId) {
     const groupActive = !isGroup || activeGroups.includes(from);
     const aiChats = Array.isArray(settings.aiChats) ? settings.aiChats : [];
     const aiOn = aiChats.includes(from);
+    // Reply delay: wait 5-10 seconds before reacting or replying to other people's messages,
+    // so the bot does not answer instantly like a machine. The owner's own messages stay instant.
+    if (!isFromMe && text && groupActive) {
+        await new Promise(r => setTimeout(r, 5000 + Math.floor(Math.random() * 5000)));
+    }
     if (settings.autoreacts && !isFromMe && text && groupActive) {
         const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
         await react(sock, msg, emoji);
