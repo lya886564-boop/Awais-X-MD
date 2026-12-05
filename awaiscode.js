@@ -547,17 +547,29 @@ async function handleSurah(sock, from, msg, query) {
     }
 }
 
-async function handleSurahList(sock, from, msg) {
-    let text = '🫀 *قائمة سور القرآن الكريم (1-114)*\n\n';
-    QURAN_SURAHS.forEach(s => {
-        text += `${s.num}. سورة ${s.ar}\n`;
-    });
-    text += `\nالاستخدام: .سورة <الرقم> أو .سورة <الاسم>`;
-    // Send in parts
-    const parts = text.match(/[\s\S]{1,3500}/g) || [text];
-    for (const p of parts) {
-        await sock.sendMessage(from, { text: p + CONFIG.BOT_FOOTER }, { quoted: msg });
+async function handleSurahList(sock, from, msg, query) {
+    const PER_PAGE = 30;
+    const totalPages = Math.ceil(QURAN_SURAHS.length / PER_PAGE);
+    const raw = (query || '').trim();
+    let page = 1;
+    if (raw) {
+        if (!/^\d+$/.test(raw) || parseInt(raw) < 1 || parseInt(raw) > totalPages) {
+            await sendText(sock, from, `❌ رقم صفحة غير صحيح — الصفحات من 1 إلى ${totalPages}\n*مثال:* .سور 2`, msg);
+            return;
+        }
+        page = parseInt(raw);
     }
+    const slice = QURAN_SURAHS.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+    let text = `🫀 *سور القرآن الكريم — صفحة ${page} من ${totalPages}*\n`;
+    for (let i = 0; i < slice.length; i += 3) {
+        text += slice.slice(i, i + 3).map(s => `${s.num}. ${s.ar}`).join(' • ') + '\n';
+    }
+    text += `لعرض سورة اكتب: .سورة <الاسم أو الرقم>`;
+    text += page < totalPages
+        ? `\nاكتب .سور ${page + 1} لعرض الباقي (${page} من ${totalPages})`
+        : `\n(${page} من ${totalPages}) — آخر صفحة`;
+    text += `\n\n${CONFIG.POWERED_BY}`;
+    await sendText(sock, from, text, msg);
 }
 
 async function handleAyat(sock, from, msg, query) {
@@ -821,16 +833,20 @@ const SEERAH_STORIES = [
 ];
 
 async function handleStoriesList(sock, from, msg) {
-    let text = '📖 *قصص الأنبياء عليهم السلام في القرآن الكريم*\n\n';
-    PROPHET_STORIES.forEach((s, i) => { text += `${i + 1}. ${s.name}\n`; });
-    text += `\nلعرض قصة اكتب: .قصة <اسم النبي>\n*مثال:* .قصة يوسف\n\n${CONFIG.POWERED_BY}`;
+    let text = '📖 *قصص الأنبياء عليهم السلام*\n';
+    for (let i = 0; i < PROPHET_STORIES.length; i += 4) {
+        text += PROPHET_STORIES.slice(i, i + 4).map((s, j) => `${i + j + 1}. ${s.name}`).join(' • ') + '\n';
+    }
+    text += `اكتب .قصة واسم النبي — *مثال:* .قصة يوسف\n\n${CONFIG.POWERED_BY}`;
     await sendText(sock, from, text, msg);
 }
 
 async function handleSeerahList(sock, from, msg) {
-    let text = '📜 *أحداث من سيرة النبي محمد ﷺ*\n📌 هذه الأحداث من السيرة النبوية وليست نصوصاً قرآنية\n\n';
-    SEERAH_STORIES.forEach((s, i) => { text += `${i + 1}. ${s.name}\n`; });
-    text += `\nلعرض حدث اكتب: .سيرة <اسم الحدث> أو .قصة <اسم الحدث>\n*مثال:* .سيرة بدر\n\n${CONFIG.POWERED_BY}`;
+    let text = '📜 *أحداث من سيرة النبي محمد ﷺ* — من السيرة النبوية، ليست نصوصاً قرآنية\n';
+    for (let i = 0; i < SEERAH_STORIES.length; i += 3) {
+        text += SEERAH_STORIES.slice(i, i + 3).map((s, j) => `${i + j + 1}. ${s.name}`).join(' • ') + '\n';
+    }
+    text += `اكتب .سيرة واسم الحدث — *مثال:* .سيرة بدر\n\n${CONFIG.POWERED_BY}`;
     await sendText(sock, from, text, msg);
 }
 
@@ -1329,7 +1345,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github',
-        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
+        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','سرقة_ملصق':'steal',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
@@ -1539,7 +1555,7 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── ISLAMIC ──
     if (command === 'quran' || command === 'surah') { await handleSurah(sock, from, msg, q); return true; }
-    if (command === 'surahlist') { await handleSurahList(sock, from, msg); return true; }
+    if (command === 'surahlist') { await handleSurahList(sock, from, msg, q); return true; }
     if (command === 'ayat') { await handleAyat(sock, from, msg, q); return true; }
     if (command === 'quranaudio') { await handleQuranAudio(sock, from, msg, q); return true; }
     if (command === 'stories') { await handleStoriesList(sock, from, msg); return true; }
