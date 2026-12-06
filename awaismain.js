@@ -171,8 +171,8 @@ class Session {
         this._reconnectCount = 0;
         this._codesShown = 0;        // pairing codes shown so far (limit protects the number from WhatsApp rate limits)
         this._quickDrops = 0;        // WhatsApp dropped the socket within seconds after a code was shown (rate limit)
-        this._altVersion = false;    // after 2 pairing codes without a login: try the current WhatsApp Web version
-        this._altLogged = false;
+        this._altVersion = false;    // legacy flag (set after 2 unaccepted codes) - the current WhatsApp Web version is now used on every start, see start()
+        this._altLogged = false;     // the "using the current WhatsApp Web version" line is logged only once
         this._preFails = 0;          // connection closed BEFORE a code existed (internet trouble): retried without limit
         this._announced = !!opts.restored; // "CONNECTED" message only once (never again for a session restored after a restart)
         this._reported = new Set();  // anti-delete: messages already reported (no duplicate notices)
@@ -335,22 +335,25 @@ class Session {
         const { state, saveCreds } = await useMultiFileAuthState(this.authPath);
         if (gen !== this._gen || this._stopped) return;
 
-        // WhatsApp checks the client version during login and rejects outdated ones for some accounts.
-        // Normal start: the version list of Baileys. If the pairing was NOT accepted twice in a row (or WA_VERSION_SOURCE=web in .env),
-        // the CURRENT WhatsApp Web version is read from web.whatsapp.com instead.
+        // WhatsApp checks the client version during login and rejects outdated ones (405) - also for
+        // already-linked sessions, which then get logged out (device removed). The version must therefore
+        // be the CURRENT one on EVERY start, so it is read live from web.whatsapp.com first.
+        // The Baileys version list is only a fallback: in Baileys 7.1.0 fetchLatestBaileysVersion() is
+        // broken (the file it reads on GitHub no longer exists, so it silently returns the built-in
+        // version) - and that stale built-in version is exactly what WhatsApp rejects with 405.
         let version;
-        if ((this._altVersion || process.env.WA_VERSION_SOURCE === 'web') && typeof fetchLatestWaWebVersion === 'function') {
+        if (typeof fetchLatestWaWebVersion === 'function') {
             try {
                 const r = await withTimeout(fetchLatestWaWebVersion(), 8000);
                 if (r && r.version && r.isLatest !== false) {
                     version = r.version;
-                    if (!this._altLogged) { this._altLogged = true; console.log(`[${id}] Using the current WhatsApp Web version ${version.join('.')} (the last pairing attempts were not accepted).`); }
+                    if (!this._altLogged) { this._altLogged = true; console.log(`[${id}] Using the current WhatsApp Web version ${version.join('.')}.`); }
                 }
-            } catch (e) { /* falls back to the normal source below */ }
+            } catch (e) { /* falls back to the Baileys source below */ }
         }
         if (!version) {
             try { ({ version } = await withTimeout(fetchLatestBaileysVersion(), 8000)); }
-            catch (e) { console.log(`[${id}] Could not read the latest WhatsApp Web version (${e && e.message}) - using the built-in one.`); }
+            catch (e) { console.log(`[${id}] Could not read the latest WhatsApp version (${e && e.message}) - using the built-in one.`); }
         }
         if (gen !== this._gen || this._stopped) return;
 
