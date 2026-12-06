@@ -364,7 +364,7 @@ class Session {
         const sock = makeWASocket({
             version,
             auth: state,
-            browser: (Browsers && Browsers.ubuntu) ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.4'],
+            browser: (Browsers && Browsers.macOS) ? Browsers.macOS('Chrome') : ['Mac OS', 'Chrome', '14.4.1'],   // Baileys 7.x's own default fingerprint (the config its authors test). The old Ubuntu tuple is the long-standing, easily flagged bot fingerprint; since the move to 7.x, fresh companions presenting it get removed by WhatsApp ~1 minute after linking (401 conflict: device_removed).
             printQRInTerminal: false,
             logger: pino({ level: 'silent' }),
             connectTimeoutMs: 60000,
@@ -373,6 +373,7 @@ class Session {
             retryRequestDelayMs: 500,
             maxMsgRetryCount: 5,
             syncFullHistory: false,
+            shouldSyncHistoryMessage: () => false,   // process NO history sync at all. Baileys 7.x by default processes the post-pairing sync burst (INITIAL_BOOTSTRAP / RECENT / PUSH_NAME / INITIAL_STATUS_V3), and WhatsApp logs companions out when it cannot verify their data is syncing properly; failed app-state/history patch handling on 7.x is repeatedly followed by 401 conflict: device_removed ~1 minute after connect. A light companion that requests/processes no history stays linked; old messages are simply not backfilled.
             generateHighQualityLinkPreview: false,
             markOnlineOnConnect: false,   // true makes the phone stop ringing for new messages while the bot is online (users complain about it)
             getMessage: async () => undefined
@@ -483,6 +484,7 @@ Steps
 
             if (connection === 'open') {
                 this._everOpened = true;
+                this._openedAt = Date.now();   // start of the post-connect quiet window (see messages.upsert)
                 autoRepaired.delete(this.chatId);   // a later logout may be re-paired automatically again
                 const wasReconnecting = this._reconnectCount;
                 this._reconnectCount = 0;
@@ -695,7 +697,15 @@ The bot keeps trying and comes back by itself.
                     cacheMessage(this.chatId, msg);   // anti-delete / anti-edit (a small cache per session)
 
                     if (msg.key.remoteJid === 'status@broadcast') {
-                        await handleStatus(sock, msg, this.chatId);
+                        // Quiet window: no status seen/react automation during the first 2 minutes after
+                        // (re)connect. Right after a fresh pairing, WhatsApp pushes a burst of statuses and
+                        // instantly reading + reacting to all of them is exactly the kind of instant
+                        // post-connect automation that gets fresh companions flagged and removed
+                        // (401 device_removed). The feature itself is unchanged and resumes by itself
+                        // once the window has passed.
+                        if (!this._openedAt || Date.now() - this._openedAt > 2 * 60 * 1000) {
+                            await handleStatus(sock, msg, this.chatId);
+                        }
                         continue;
                     }
 
