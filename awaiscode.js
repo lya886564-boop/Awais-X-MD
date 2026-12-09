@@ -1256,6 +1256,28 @@ async function translateToAr(text) {
     return t;
 }
 
+// ترجمة عربي → إنجليزي — عشان لعبة التخمين تقبل الإجابة بالعربي (مثلاً "لولوش" = Lelouch).
+// نفس ترتيب translateToAr: MyMemory أولاً، وبعدين ترجمة جوجل (clients5).
+async function translateToEn(text) {
+    const t = String(text || '').trim();
+    if (!t) return t;
+    if (!/[\u0600-\u06FF]/.test(t)) return t;
+    try {
+        const r = await axios.get(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(t.slice(0, 450))}&langpair=ar|en`, { ...AX, timeout: 10000 });
+        const out = r.data?.responseData?.translatedText;
+        if (out && !/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) return out;
+    } catch {}
+    try {
+        const r = await axios.get(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=ar&tl=en&q=${encodeURIComponent(t.slice(0, 450))}`, { ...AX, timeout: 10000 });
+        let out = '';
+        if (Array.isArray(r.data)) {
+            out = typeof r.data[0] === 'string' ? r.data[0] : (r.data.flat(3).find(x => typeof x === 'string') || '');
+        }
+        if (out && out !== t) return out;
+    } catch {}
+    return t;
+}
+
 function endGame(chatJid) {
     const g = activeGames.get(chatJid);
     if (g) { clearTimeout(g.timer); activeGames.delete(chatJid); }
@@ -1298,6 +1320,14 @@ async function fetchGuessCharacter() {
     return null;
 }
 
+// عرض اسم الشخصية بالعربي لو الترجمة جاهزة، وإلا بالإنجليزي.
+function guessAnswerParts(game) {
+    return {
+        name: game.answerAr ? `${game.answerAr} (${game.answer})` : game.answer,
+        anime: game.animeAr || game.anime || ''
+    };
+}
+
 // mode: 'full' = الصورة الكاملة (.تخمين)، 'eyes' = العيون بس (.تخمين 2)
 async function startGuessGame(sock, from, msg, mode) {
     mode = mode === 'eyes' ? 'eyes' : 'full';
@@ -1335,13 +1365,30 @@ async function startGuessGame(sock, from, msg, mode) {
         if (first && first.length >= 3) accepted.add(normalizeAnswer(first));
         for (const nick of (ch.nicknames || [])) { const n = normalizeAnswer(nick); if (n) accepted.add(n); }
         const game = { type: 'guess', answer: ch.name, anime: ch.anime, accepted: [...accepted], fullBuf, timer: null };
+        // ترجمة اسم الشخصية والأنمي للعربي (بدون انتظار) — عشان اللعبة تقبل الإجابة
+        // بالعربي ("لولوش" = Lelouch) وتعرض الاسم بالعربي في النهاية.
+        translateToAr(ch.name).then(ar => {
+            const g = activeGames.get(from);
+            if (!g || g.type !== 'guess' || !ar || ar === ch.name) return;
+            g.answerAr = ar;
+            const n = normalizeAnswer(ar); if (n && !g.accepted.includes(n)) g.accepted.push(n);
+            const f = normalizeAnswer(ar.trim().split(/\s+/)[0]);
+            if (f && f.length >= 2 && !g.accepted.includes(f)) g.accepted.push(f);
+        }).catch(() => {});
+        if (ch.anime) {
+            translateToAr(ch.anime).then(ar => {
+                const g = activeGames.get(from);
+                if (g && g.type === 'guess' && ar && ar !== ch.anime) g.animeAr = ar;
+            }).catch(() => {});
+        }
         game.timer = setTimeout(async () => {
             if (!activeGames.has(from)) return;
             activeGames.delete(from);
             try {
+                const parts = guessAnswerParts(game);
                 await sock.sendMessage(from, {
                     image: game.fullBuf,
-                    caption: `⏰ انتهى الوقت! ما في زول عرفها\nالشخصية كانت: *${game.answer}*${game.anime ? `\nمن أنمي: ${game.anime}` : ''}\nالعب تاني: ${againCmd}`
+                    caption: `⏰ انتهى الوقت! ما في زول عرفها\nالشخصية كانت: *${parts.name}*${parts.anime ? `\nمن أنمي: ${parts.anime}` : ''}\nالعب تاني: ${againCmd}`
                 });
             } catch {}
         }, 60000);
@@ -1594,6 +1641,20 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
     let correct = false;
     if (game.type === 'guess') {
         correct = game.accepted.includes(guess);
+        // الإجابة بالعربي: ترجم التخمين للإنجليزي وقارنه (مثلاً "لولوش" = Lelouch).
+        // لو الترجمة ما اشتغلت، الإجابة العربية الجاهزة من بداية اللعبة بتغطيها.
+        if (!correct && /[\u0600-\u06FF]/.test(rawText)) {
+            try {
+                const guessEn = normalizeAnswer(await translateToEn(rawText));
+                if (guessEn) {
+                    correct = game.accepted.includes(guessEn);
+                    if (!correct) {
+                        const fw = guessEn.split(' ')[0];
+                        if (fw && fw.length >= 3) correct = game.accepted.includes(fw);
+                    }
+                }
+            } catch {}
+        }
     } else if (game.type === 'quiz') {
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         if (guess.length === 1 && letterMap[guess] !== undefined) correct = letterMap[guess] === game.correctIdx;
@@ -1625,13 +1686,14 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
     endGame(from);
     if (game.type === 'guess') {
         try {
+            const parts = guessAnswerParts(game);
             await sock.sendMessage(from, {
                 image: game.fullBuf,
-                caption: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالشخصية: *${game.answer}*${game.anime ? `\nمن أنمي: ${game.anime}` : ''}`,
+                caption: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالشخصية: *${parts.name}*${parts.anime ? `\nمن أنمي: ${parts.anime}` : ''}`,
                 mentions: [sender]
             });
         } catch {
-            await sendText(sock, from, `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالشخصية: *${game.answer}*`, msg);
+            await sendText(sock, from, `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالشخصية: *${guessAnswerParts(game).name}*`, msg);
         }
     } else {
         await sock.sendMessage(from, {
