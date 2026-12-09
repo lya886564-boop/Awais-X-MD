@@ -192,20 +192,20 @@ function smallCaps(t) {
 // Menu sections: [title, [commands...]] — yahan se menu automatically banta hai
 const MENU_SECTIONS = [
     ["عام", ["القائمة","مساعدة","معلومات","عن_البوت","القوانين","نكتة","اقتباس","الوقت","التاريخ","تغيير_الصورة","المالك","السكربت","الدعم"]],
-    ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
+    ["يوتيوب", ["تحميل_صوت","أغنية","كلمات","فيديو","تحميل_فيديو"]],
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
-    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
-    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
+    ["أدوات_المطور", ["تصفح","جوجل","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
+    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
-    ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
+    ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر","بنك","المتصدرين","مسخرة"]],
-    ["رياضة", ["مباريات","ترتيب_الدوري","جدول"]],
+    ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
-    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
+    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
 ];
 
 function menuRuntime() {
@@ -676,6 +676,16 @@ const AR_TEAMS = {
     'Al Hilal': 'الهلال', 'Al Nassr': 'النصر', 'Al Ittihad': 'الاتحاد', 'Al Ahli': 'الأهلي', 'Al Ettifaq': 'الاتفاق', 'Al Shabab': 'الشباب',
     'Al Ahly': 'الأهلي', 'Zamalek': 'الزمالك', 'Pyramids FC': 'بيراميدز',
     'Wydad AC': 'الوداد', 'Raja Casablanca': 'الرجاء', 'Espérance de Tunis': 'الترجي',
+    'Bournemouth': 'بورنموث', 'AFC Bournemouth': 'بورنموث', 'Hull': 'هال سيتي', 'Hull City': 'هال سيتي', 'Southampton': 'ساوثهامبتون', 'Sheffield United': 'شيفيلد يونايتد', 'Norwich City': 'نورويتش', 'Watford': 'واتفورد', 'Middlesbrough': 'ميدلزبره', 'West Bromwich Albion': 'وست بروميتش', 'Coventry City': 'كوفنتري', 'Bristol City': 'بريستول سيتي',
+    'Real Valladolid': 'بلد الوليد', 'Las Palmas': 'لاس بالماس', 'Alavés': 'ألافيس', 'Deportivo Alavés': 'ألافيس', 'Rayo Vallecano': 'رايو فايكانو', 'Girona': 'جيرونا', 'Real Oviedo': 'ريال أوفييدو', 'Elche': 'إلتشي', 'Levante': 'ليفانتي', 'Leganés': 'ليغانيس',
+    'Bologna': 'بولونيا', 'Torino': 'تورينو', 'Udinese': 'أودينيزي', 'Genoa': 'جنوى', 'Verona': 'فيرونا', 'Hellas Verona': 'فيرونا', 'Como': 'كومو', 'Parma': 'بارما', 'Lecce': 'ليتشي', 'Sassuolo': 'ساسولو', 'Cagliari': 'كالياري', 'Pisa': 'بيزا', 'Empoli': 'إمبولي', 'Venezia': 'فينيزيا', 'Monza': 'مونزا',
+    'VfL Wolfsburg': 'فولفسبورغ', 'Wolfsburg': 'فولفسبورغ', 'VfB Stuttgart': 'شتوتغارت', 'Stuttgart': 'شتوتغارت', 'TSG Hoffenheim': 'هوفنهايم', 'Hoffenheim': 'هوفنهايم', 'Werder Bremen': 'فيردر بريمن', 'FC Augsburg': 'أوغسبورغ', 'Augsburg': 'أوغسبورغ', 'SC Freiburg': 'فرايبورغ', 'Freiburg': 'فرايبورغ', 'Mainz 05': 'ماينز', 'Mainz': 'ماينز', 'Borussia Mönchengladbach': 'بوروسيا مونشنغلادباخ', "Borussia M'gladbach": 'بوروسيا مونشنغلادباخ', 'Union Berlin': 'يونيون برلين', 'FC St. Pauli': 'سانت باولي', 'St. Pauli': 'سانت باولي', 'FC Heidenheim': 'هايدنهايم', 'Heidenheim': 'هايدنهايم', 'Hamburger SV': 'هامبورغ', 'Hamburg': 'هامبورغ', '1. FC Köln': 'كولن', 'Köln': 'كولن', 'Cologne': 'كولن',
+    'RC Lens': 'لانس', 'Lens': 'لانس', 'OGC Nice': 'نيس', 'Nice': 'نيس', 'Stade Rennais': 'رين', 'Rennes': 'رين', 'Strasbourg': 'ستراسبورغ', 'RC Strasbourg': 'ستراسبورغ', 'Toulouse': 'تولوز', 'FC Nantes': 'نانت', 'Nantes': 'نانت', 'Stade Brestois': 'بريست', 'Brest': 'بريست', 'Auxerre': 'أوكسير', 'Angers': 'أنجيه', 'Le Havre': 'لوهافر', 'Metz': 'ميتز', 'Paris FC': 'باريس إف سي', 'Saint-Étienne': 'سانت إتيان',
+    'AZ Alkmaar': 'ألكمار', 'AZ': 'ألكمار', 'FC Utrecht': 'أوتريخت', 'Utrecht': 'أوتريخت', 'FC Twente': 'تفينتي', 'Twente': 'تفينتي', 'Sparta Rotterdam': 'سبارتا روتردام', 'SC Heerenveen': 'هيرنفين', 'Heerenveen': 'هيرنفين', 'NEC Nijmegen': 'نيميخن', 'Go Ahead Eagles': 'غو أهيد إيغلز', 'FC Groningen': 'غرونينغن', 'Groningen': 'غرونينغن', 'PEC Zwolle': 'زفوله', 'Fortuna Sittard': 'فورتونا سيتارد',
+    'SC Braga': 'براغا', 'Braga': 'براغا', 'Vitória Guimarães': 'فيتوريا غيماريش', 'Vitória SC': 'فيتوريا غيماريش', 'Boavista': 'بوافيستا', 'FC Famalicão': 'فاماليكاو', 'Famalicão': 'فاماليكاو', 'Estoril Praia': 'إستوريل', 'Estoril': 'إستوريل', 'Gil Vicente': 'جيل فيسنتي', 'Moreirense': 'موريرينسي', 'Santa Clara': 'سانتا كلارا', 'Nacional': 'ناسيونال', 'FC Arouca': 'أروكا', 'Arouca': 'أروكا', 'Rio Ave': 'ريو آفي',
+    'Trabzonspor': 'طرابزون سبور', 'Başakşehir': 'باشاك شهير', 'İstanbul Başakşehir': 'باشاك شهير', 'Samsunspor': 'سامسون سبور', 'Antalyaspor': 'أنطاليا سبور', 'Konyaspor': 'قونيا سبور', 'Sivasspor': 'سيفاس سبور', 'Çaykur Rizespor': 'ريزا سبور', 'Rizespor': 'ريزا سبور', 'Gaziantep FK': 'غازي عنتاب', 'Gaziantep': 'غازي عنتاب', 'Kayserispor': 'قيصري سبور', 'Alanyaspor': 'ألانيا سبور',
+    'Shakhtar Donetsk': 'شاختار', 'Dinamo Zagreb': 'دينامو زغرب', 'Red Star Belgrade': 'النجم الأحمر', 'Crvena Zvezda': 'النجم الأحمر', 'Young Boys': 'يونغ بويز', 'BSC Young Boys': 'يونغ بويز', 'Club Brugge': 'كلوب بروج', 'Slovan Bratislava': 'سلوفان براتيسلافا', 'Sparta Prague': 'سبارتا براغ', 'Sturm Graz': 'شتورم غراتس', 'Salzburg': 'سالزبورغ', 'RB Salzburg': 'سالزبورغ', 'Qarabag': 'قره باغ', 'Qarabağ': 'قره باغ', 'Bodø/Glimt': 'بودو غليمت', 'Union Saint-Gilloise': 'يونيون سانت جيلواز',
+    'PAOK': 'باوك', 'Olympiacos': 'أولمبياكوس', 'Panathinaikos': 'باناثينايكوس', 'FCSB': 'ستيوا بوخارست', 'Ferencváros': 'فرينتسفاروش', 'Ludogorets': 'لودوغوريتس', 'Midtjylland': 'ميتييلاند',
 };
 function arTeam(name, shortName) {
     return AR_TEAMS[name] || AR_TEAMS[shortName] || shortName || name;
@@ -690,14 +700,20 @@ function dateStrCAT(iso) {
     try { return new Date(iso).toLocaleDateString('ar-EG', { timeZone: 'Africa/Khartoum', weekday: 'long', day: 'numeric', month: 'long' }); } catch { return ''; }
 }
 // سطر واحد مرتب لمباراة (بدون اسم الدوري — الدوري بيكون عنوان المجموعة).
-// جارية: 🔴 65'  ليفربول 2 - 0 تشيلسي | قادمة: ⏰ 21:00  أرسنال × تشيلسي | انتهت: ✅ مان سيتي 3 - 1 نيوكاسل
+// جارية: 🔴 65'  ⟨LIV⟩ ليفربول 2 - 0 ⟨CHE⟩ تشيلسي | قادمة: ⏰ 21:00  ⟨ARS⟩ أرسنال × ⟨CHE⟩ تشيلسي | انتهت: ✅ ⟨MCI⟩ مان سيتي 3 - 1 ⟨NEW⟩ نيوكاسل
+// ⟨ABBR⟩ هو اختصار الفريق من ESPN — شارة نصية للفريق. والمباريات بتتفصل بزخرفة (MATCH_DIVIDER).
+const MATCH_DIVIDER = '✦ ┄┄┄┄┄┄┄┄┄ ✦';
+function teamBadge(team) {
+    const a = team?.abbreviation;
+    return a ? `⟨${a}⟩ ` : '';
+}
 function fmtMatch(ev) {
     const comp = (ev.competitions && ev.competitions[0]) || {};
     const home = (comp.competitors || []).find(c => c.homeAway === 'home');
     const away = (comp.competitors || []).find(c => c.homeAway === 'away');
     if (!home || !away) return null;
-    const hn = arTeam(home.team?.displayName, home.team?.shortDisplayName);
-    const an = arTeam(away.team?.displayName, away.team?.shortDisplayName);
+    const hn = teamBadge(home.team) + arTeam(home.team?.displayName, home.team?.shortDisplayName);
+    const an = teamBadge(away.team) + arTeam(away.team?.displayName, away.team?.shortDisplayName);
     const st = ev.status?.type?.state;
     const clock = ev.status?.displayClock || ev.status?.type?.shortDetail || '';
     if (st === 'in') return `🔴 ${clock}  ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
@@ -728,7 +744,7 @@ async function handleMatches(sock, from, msg, q) {
             if (s) lines.push(s);
         }
         const d = dateStrCAT(evs[0]?.date || new Date().toISOString());
-        await sendText(sock, from, `⚽ *${lg[1]} — ${d}*\n\n${lines.join('\n')}`, msg);
+        await sendText(sock, from, `⚽ *${lg[1]} — ${d}*\n\n${lines.join(`\n${MATCH_DIVIDER}\n`)}`, msg);
         return;
     }
     // مباريات اليوم من الدوريات الكبيرة — مرتبة: قسم (جارية/اليوم/القادمة) ← دوري ← مباراة
@@ -751,14 +767,16 @@ async function handleMatches(sock, from, msg, q) {
     });
     const renderSection = (title, map, limit) => {
         if (!map.size) return '';
-        let t = `\n${title}\n`;
+        const parts = [];
         let n = 0;
         for (const [lgName, lines] of map) {
             if (n >= limit) break;
-            t += `*${lgName}*\n`;
-            for (const s of lines) { if (n >= limit) break; t += s + '\n'; n++; }
+            const chunk = [];
+            for (const s of lines) { if (n >= limit) break; chunk.push(s); n++; }
+            if (chunk.length) parts.push(`*${lgName}*\n` + chunk.join(`\n${MATCH_DIVIDER}\n`));
         }
-        return t;
+        if (!parts.length) return '';
+        return `\n${title}\n` + parts.join(`\n${MATCH_DIVIDER}\n`) + '\n';
     };
     let out = `⚽ *مباريات اليوم — ${dateStrCAT(new Date().toISOString())}*`;
     out += renderSection('\n🔴 *جارية الآن*', sections.live, 10);
@@ -784,7 +802,7 @@ async function handleStandings(sock, from, msg, q) {
         const lines = entries.slice(0, 10).map((e, i) => {
             const stats = {};
             for (const s of e.stats || []) stats[s.name] = s.displayValue;
-            const name = arTeam(e.team?.displayName, e.team?.shortDisplayName);
+            const name = teamBadge(e.team) + arTeam(e.team?.displayName, e.team?.shortDisplayName);
             const wdl = (stats.wins !== undefined && stats.ties !== undefined && stats.losses !== undefined)
                 ? ` • ف${stats.wins} ت${stats.ties} خ${stats.losses}` : '';
             return `${i + 1}. ${name} — ${stats.points || 0} نقطة${wdl} (${stats.gamesPlayed || 0} مباراة)`;
@@ -792,6 +810,119 @@ async function handleStandings(sock, from, msg, q) {
         await sendText(sock, from, `🏆 *ترتيب ${lg[1]}*\n\n${lines.join('\n')}`, msg);
     } catch {
         await sendText(sock, from, '❌ ما قدرت أجيب الترتيب هسه، جرب تاني بعد شوية', msg);
+    }
+}
+
+// ── شعار فريق (.شعار <فريق>) ──
+// بيجيب شعار الفريق (صورته الرسمية) من ESPN — الترتيب بتاع كل دوري فيه رابط
+// الشعار (logos[0].href). البحث بالاسم العربي (عبر خريطة AR_TEAMS) أو الإنجليزي
+// أو الاختصار (LIV).
+function findTeamEnByAr(arName) {
+    const nn = normalizeArabicName(arName);
+    for (const [en, ar] of Object.entries(AR_TEAMS)) {
+        if (normalizeArabicName(ar) === nn) return en;
+    }
+    return null;
+}
+async function handleTeamLogo(sock, from, msg, q) {
+    const name = (q || '').trim();
+    if (!name) { await sendText(sock, from, '🛡️ *شعار فريق*\n\nاكتب اسم الفريق.\n*مثال:* .شعار ليفربول', msg); return; }
+    const norm = normalizeArabicName(name);
+    const enName = findTeamEnByAr(name);
+    const codes = [...new Set(Object.values(MATCH_LEAGUES).map(v => v[0]))];
+    const results = await Promise.allSettled(codes.map(c => axios.get(`https://site.web.api.espn.com/apis/v2/sports/soccer/${c}/standings`, { ...AX, timeout: 12000 })));
+    let found = null;
+    for (const r of results) {
+        if (r.status !== 'fulfilled' || !r.value?.data) continue;
+        for (const ch of (r.value.data.children || [])) {
+            for (const e of (ch.standings?.entries || [])) {
+                const t = e.team || {};
+                const dn = normalizeArabicName(t.displayName || '');
+                const sn = normalizeArabicName(t.shortDisplayName || '');
+                const ab = String(t.abbreviation || '').toLowerCase();
+                if ((enName && (t.displayName === enName || t.shortDisplayName === enName))
+                    || dn === norm || sn === norm || ab === norm) { found = t; break; }
+            }
+            if (found) break;
+        }
+        if (found) break;
+    }
+    if (!found || !found.logos?.[0]?.href) { await sendText(sock, from, '❌ ما لقيت الفريق ده.\nجرب اسم تاني — مثال: .شعار ليفربول', msg); return; }
+    const arName = arTeam(found.displayName, found.shortDisplayName);
+    try {
+        await sock.sendMessage(from, { image: { url: found.logos[0].href }, caption: `🛡️ *شعار ${arName}* (${found.abbreviation || ''})` }, { quoted: msg });
+    } catch {
+        await sendText(sock, from, '❌ ما قدرت أجيب الشعار هسه، جرب تاني بعد شوية', msg);
+    }
+}
+
+// ── كلمات أغنية مترجمة (.كلمات <أغنية>) ──
+// بيجيب كلمات الأغنية (lrclib مجاني بدون مفتاح، وبديله lyrics.ovh)
+// وبترجمها عربي كاملة — الترجمة بتتقسم مقاطع صغيرة (≤380 حرف على حدود
+// الأسطر) لأن MyMemory بيحد 500 حرف للطلب، وtranslateToAr بيجرب جوجل
+// (clients5) لو MyMemory فشل. السطر اللي ما اترجم بيفضل إنجليزي.
+async function handleSongLyrics(sock, from, msg, q) {
+    const query = (q || '').trim();
+    if (!query) { await sendText(sock, from, '🎵 *كلمات أغنية (ترجمة عربية)*\n\nاكتب اسم الأغنية والفنان.\n*مثال:* .كلمات Shape of You - Ed Sheeran', msg); return; }
+    await react(sock, msg, '🎵');
+    let track = null, artist = null, lyrics = '';
+    try {
+        const r = await axios.get(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, { ...AX, timeout: 15000 });
+        const hit = (r.data || []).find(h => (h.plainLyrics || '').trim());
+        if (hit) { track = hit.trackName; artist = hit.artistName; lyrics = hit.plainLyrics.trim(); if (artist && track.toLowerCase().startsWith(artist.toLowerCase() + ' - ')) track = track.slice(artist.length + 3); }
+    } catch {}
+    if (!lyrics && query.includes(' - ')) {
+        const [a, t] = query.split(' - ').map(s => s.trim());
+        try {
+            const r = await axios.get(`https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(t)}`, { ...AX, timeout: 15000 });
+            if ((r.data?.lyrics || '').trim()) { track = t; artist = a; lyrics = r.data.lyrics.trim(); }
+        } catch {}
+    }
+    if (!lyrics) { await sendText(sock, from, '❌ ما لقيت كلمات الأغنية دي.\nجرب تكتب اسم الأغنية والفنان — مثال: .كلمات Shape of You - Ed Sheeran', msg); return; }
+    let ar = lyrics;
+    if (!/[\u0600-\u06FF]/.test(lyrics)) {
+        const lines = lyrics.split('\n');
+        const chunks = [];
+        let cur = '';
+        for (const ln of lines) {
+            if ((cur + '\n' + ln).trim().length > 380 && cur.trim()) { chunks.push(cur.trim()); cur = ln; }
+            else cur = cur ? cur + '\n' + ln : ln;
+        }
+        if (cur.trim()) chunks.push(cur.trim());
+        const out = [];
+        for (const c of chunks) out.push(await translateToAr(c));
+        ar = out.join('\n');
+    }
+    const title = `🎵 *كلمات: ${track || query}${artist ? ` — ${artist}` : ''}*\n(ترجمة عربية)\n\n`;
+    let body = ar.trim();
+    if (body.length > 3800) body = body.slice(0, 3800).trim() + '\n… (الكلمات طويلة — دي أولها)';
+    await sendText(sock, from, title + body, msg);
+}
+
+// ── بحث جوجل (.جوجل <نص>، .بحث، .google) ──
+// صفحة بحث جوجل العادية (google.com/search) ما بتدي نتائج بدون جافاسكريبت،
+// فالطريقة الرسمية الوحيدة من السيرفر هي Custom Search JSON API — بتحتاج
+// مفتاح (GOOGLE_API_KEY) ومعرّف محرك بحث (GOOGLE_CX) في متغيرات Hostless.
+// بدونهم الأمر بيوري خطوات الإعداد. الحصة المجانية: 100 بحث/يوم.
+async function handleGoogleSearch(sock, from, msg, q, isFromMe, isAdmin, httpGet) {
+    if (!(isFromMe || isAdmin)) { await sendText(sock, from, '🔒 الأمر ده للمالك والمشرفين بس', msg); return; }
+    if (!q) { await sendText(sock, from, '❌ مثال: .جوجل ليفربول', msg); return; }
+    const gKey = process.env.GOOGLE_API_KEY, gCx = process.env.GOOGLE_CX;
+    if (!gKey || !gCx) {
+        await sendText(sock, from, `🔍 *بحث جوجل محتاج إعداد مرة واحدة:*\n\n1. افتح: programmablesearchengine.google.com\n   • اعمل محرك بحث جديد (أي اسم، وخلّي "Search the entire web" شغال)\n   • انسخ الـ Search engine ID — ده الـ CX\n2. افتح: console.cloud.google.com\n   • فعّل Custom Search API\n   • اعمل API key وانسخه\n3. في Hostless → التطبيق → Environment Variables:\n   GOOGLE_API_KEY = المفتاح\n   GOOGLE_CX = الـ Search engine ID\n   وبعدها Restart\n\nلحد ما يتظبط، استخدم .تصفح (بحث DuckDuckGo شغال طوالي).`, msg);
+        return;
+    }
+    await react(sock, msg, '🔍');
+    try {
+        const get = httpGet || axios.get;
+        const r = await get('https://www.googleapis.com/customsearch/v1', { params: { key: gKey, cx: gCx, q, hl: 'ar', num: 5 }, timeout: 15000 });
+        const items = r.data?.items || [];
+        if (!items.length) { await sendText(sock, from, `🔍 ما لقيت نتائج عن: ${q}`, msg); return; }
+        const out = items.slice(0, 5).map((it, i) => `${i + 1}. *${(it.title || '').trim()}*\n${it.link || ''}${it.snippet ? `\n${String(it.snippet).replace(/\s+/g, ' ').trim().slice(0, 200)}` : ''}`);
+        await sendText(sock, from, `🔍 *نتائج جوجل عن: ${q}*\n\n${out.join('\n\n')}`, msg);
+    } catch (e) {
+        const st = e?.response?.status;
+        await sendText(sock, from, st === 403 ? '❌ مفتاح جوجل أو الـ CX ما صح — راجع المتغيرات في Hostless' : '❌ ما قدرت أجيب نتائج جوجل هسه، جرب تاني بعد شوية', msg);
     }
 }
 
@@ -2365,16 +2496,16 @@ async function handleCommands(sock, msg, sessionChatId) {
     let command = (args[0] || '').toLowerCase();
     const ARABIC_COMMANDS = {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
-        'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
-        'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
-        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
-        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
+        'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
+        'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','اختر':'pick','اختار':'pick','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
+        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse','جوجل':'google','بحث':'google','google':'google',
+        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
-        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
+        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
     };
     command = ARABIC_COMMANDS[command] || command;
     const q = args.slice(1).join(' ').trim();
@@ -2556,6 +2687,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'phonelookup') { await handlePhoneLookup(sock, from, msg, q); return true; }
     if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
     if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
+    if (command === 'teamlogo') { await handleTeamLogo(sock, from, msg, q); return true; }
     if (command === 'cleanram') { await handleCleanRam(sock, from, msg, isFromMe); return true; }
     if (command === 'stats') { await handleStats(sock, from, msg, sessionChatId); return true; }
     if (command === 'remind') { await handleRemind(sock, from, msg, q); return true; }
@@ -2682,6 +2814,39 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
 
+    // ── حل المستهدف لأوامر المجموعات (طرد/ترقية/تنزيل/تحذير) ──
+    // الترتيب: منشن حقيقي ← رد على رسالته ← رقم هاتف في النص ← اسم (@~محمد)
+    // بمطابقته مع أسماء مرسلي رسائل المجموعة المحفوظة في الكاش. المنشن المكتوب
+    // كنص (@~محمد) بدون mentionedJid كان بيفشل قبل كده لأن الكود كان بيقرأ
+    // mentionedJid بس، والـ ~ بتظهر لما المذكور ما يكون محفوظ في جهات اتصال المرسل.
+    function resolveGroupTarget(msg, q, from, sessionChatId, allJids) {
+        const ctx = msg.message?.extendedTextMessage?.contextInfo;
+        if (ctx?.mentionedJid?.[0]) return ctx.mentionedJid[0];
+        if (ctx?.participant) return ctx.participant;
+        const digits = String(q || '').replace(/\D/g, '');
+        if (digits) {
+            let d = digits;
+            if (/^0\d{9}$/.test(d)) d = '249' + d.slice(1);
+            if (/^249\d{9}$/.test(d)) {
+                const jid = d + '@s.whatsapp.net';
+                if (allJids.includes(jid)) return jid;
+            }
+        }
+        const name = String(q || '').replace(/^@/, '').replace(/^~/, '').trim();
+        if (name) {
+            const cache = sessionCaches.get(String(sessionChatId));
+            if (cache) {
+                const nn = normalizeArabicName(name);
+                for (const m of [...cache.values()].reverse()) {
+                    if (m.key?.remoteJid !== from || !m.pushName) continue;
+                    const pn = normalizeArabicName(String(m.pushName));
+                    if (pn === nn || pn.startsWith(nn + ' ')) return m.key.participant || m.key.remoteJid;
+                }
+            }
+        }
+        return null;
+    }
+
     // ── GROUP COMMANDS ──
     if (isGroup && isAdmin) {
         if (command === 'tagall') {
@@ -2691,16 +2856,18 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (command === 'kick') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (target && botAdmin) {
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان يطرد', msg); return true; }
+            try {
                 await sock.groupParticipantsUpdate(from, [target], 'remove');
                 await sendText(sock, from, `🚫 تم طرد @${target.split('@')[0]}!`, msg);
-            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
+            } catch { await sendText(sock, from, '❌ ما قدرت أطرده — تأكد إنه في المجموعة', msg); }
             return true;
         }
         if (command === 'warn') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً لتحذيره', msg); return true; }
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً لتحذيره (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
             global.__warns = global.__warns || {};
             const key = `${from}_${target}`;
             global.__warns[key] = (global.__warns[key] || 0) + 1;
@@ -2714,8 +2881,8 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (command === 'unwarn') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً', msg); return true; }
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
             global.__warns = global.__warns || {};
             const key = `${from}_${target}`;
             global.__warns[key] = 0;
@@ -2723,19 +2890,23 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (command === 'promote') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (target && botAdmin) {
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان يرقي', msg); return true; }
+            try {
                 await sock.groupParticipantsUpdate(from, [target], 'promote');
                 await sendText(sock, from, `⬆️ تمت ترقية @${target.split('@')[0]} إلى مشرف`, msg);
-            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
+            } catch { await sendText(sock, from, '❌ ما قدرت أرقيه — تأكد إنه في المجموعة', msg); }
             return true;
         }
         if (command === 'demote') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (target && botAdmin) {
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان ينزل مشرف', msg); return true; }
+            try {
                 await sock.groupParticipantsUpdate(from, [target], 'demote');
                 await sendText(sock, from, `⬇️ تم تنزيل @${target.split('@')[0]} من الإشراف`, msg);
-            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
+            } catch { await sendText(sock, from, '❌ ما قدرت أنزله — يمكن ما مشرف أصلاً', msg); }
             return true;
         }
         if (command === 'hidetag') {
@@ -2882,12 +3053,21 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── STUDENT EXTRAS ──
     if (command === 'calc') {
-        if (!q) { await sendText(sock, from, '❌ مثال: .calc 2+2*5', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .حاسبة 2+2*5', msg); return true; }
         try {
-            const safe = q.replace(/[^0-9+\-*/().%\s]/g, '');
+            const norm = q.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[×]/g, '*').replace(/[÷]/g, '/');
+            const safe = norm.replace(/[^0-9+\-*/().%\s]/g, '');
             const result = Function(`"use strict"; return (${safe})`)();
             await sendText(sock, from, `🧮 *النتيجة:* ${result}`, msg);
         } catch { await sendText(sock, from, '❌ تعبير غير صالح', msg); }
+        return true;
+    }
+    if (command === 'pick') {
+        if (!q) { await sendText(sock, from, '❌ مثال: .اختر أحمد، محمد، علي', msg); return true; }
+        const opts = q.split(/[،,|]/).map(s => s.trim()).filter(Boolean);
+        if (opts.length < 2) { await sendText(sock, from, '❌ اكتب خيارين على الأقل، مفصولين بفاصلة — مثال: .اختر أحمد، محمد، علي', msg); return true; }
+        const choice = opts[Math.floor(Math.random() * opts.length)];
+        await sendText(sock, from, `🎲 *الاختيار:* ${choice}`, msg);
         return true;
     }
     if (command === 'translate' || command === 'tr') {
@@ -2965,12 +3145,15 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── ISLAMIC EXTRAS ──
     if (command === 'prayertime' || command === 'prayer') {
-        const city = q || 'Karachi';
+        const city = q || 'الخرطوم';
         try {
-            const r = await axios.get(`https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=Pakistan&method=1`, AX);
-            const t = r.data?.data?.timings;
+            const r = await axios.get(`https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=Sudan&method=5`, AX);
+            const d = r.data?.data;
+            const t = d?.timings;
             if (!t) throw new Error('fail');
-            await sendText(sock, from, `🕌 *مواقيت الصلاة — ${city}*\n\nالفجر: ${t.Fajr}\nالظهر: ${t.Dhuhr}\nالعصر: ${t.Asr}\nالمغرب: ${t.Maghrib}\nالعشاء: ${t.Isha}`, msg);
+            const h = d.date?.hijri;
+            const hijri = h ? `\n\n🌙 ${h.day} ${h.month?.ar || ''} ${h.year} هـ` : '';
+            await sendText(sock, from, `🕌 *مواقيت الصلاة — ${city}*${hijri}\n\nالفجر: ${t.Fajr}\nالشروق: ${t.Sunrise}\nالظهر: ${t.Dhuhr}\nالعصر: ${t.Asr}\nالمغرب: ${t.Maghrib}\nالعشاء: ${t.Isha}`, msg);
         } catch { await sendText(sock, from, '❌ تعذّر جلب مواقيت الصلاة', msg); }
         return true;
     }
@@ -3278,6 +3461,10 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
 
+    // ── جوجل (للمالك والمشرفين بس) ──
+    if (command === 'google') { await handleGoogleSearch(sock, from, msg, q, isFromMe, isAdmin); return true; }
+    if (command === 'lyrics') { await handleSongLyrics(sock, from, msg, q); return true; }
+
     // ── FUN ──
     if (command === 'meme') {
         try {
@@ -3580,21 +3767,45 @@ async function handleWallpaper(sock, from, msg, q) {
         return true;
     }
     if (command === 'weather') {
-        const city = q || 'Karachi';
+        const city = (q || 'الخرطوم').trim();
         try {
-            const r = await axios.get(`https://wttr.in/${encodeURIComponent(city)}?format=j1`, AX);
-            const c = r.data?.current_condition?.[0];
-            await sendText(sock, from, `🌤️ *الطقس — ${city}*\nالحرارة: ${c?.temp_C}°م\nالإحساس: ${c?.FeelsLikeC}°م\nالرطوبة: ${c?.humidity}%\nالوصف: ${c?.weatherDesc?.[0]?.value}`, msg);
-        } catch { await sendText(sock, from, '❌ فشل جلب الطقس', msg); }
+            // مدن سودانية مشهورة بإحداثياتها (البحث بالاسم العربي مرات بيجيب مدينة تانية بنفس الاسم في بلد تاني)
+            const KNOWN = { 'الخرطوم': [15.60, 32.53], 'الخرطوم بحري': [15.63, 32.53], 'أم درمان': [15.65, 32.48], 'ام درمان': [15.65, 32.48], 'بورتسودان': [19.62, 37.22], 'بور سودان': [19.62, 37.22], 'كسلا': [15.45, 36.40], 'القضارف': [14.04, 35.38], 'ود مدني': [14.40, 33.52], 'الأبيض': [13.18, 30.22], 'نيالا': [12.05, 24.88], 'الفاشر': [13.63, 25.35], 'عطبرة': [17.70, 33.98], 'سنار': [13.55, 33.62], 'كوستي': [13.17, 32.66], 'الجنينة': [13.45, 22.45] };
+            const ARAB = ['SD','EG','SA','AE','QA','KW','BH','OM','YE','JO','LB','SY','IQ','LY','TN','DZ','MA','MR','SO','DJ','KM'];
+            let lat, lon, name = city;
+            if (KNOWN[city]) { [lat, lon] = KNOWN[city]; }
+            else {
+                const g = await axios.get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=5&language=ar&format=json`, { ...AX, timeout: 10000 });
+                const res = g.data?.results || [];
+                if (!res.length) throw new Error('no city');
+                const pick = res.find(r => ARAB.includes(r.country_code)) || res[0];
+                lat = pick.latitude; lon = pick.longitude; name = pick.name || city;
+            }
+            const r = await axios.get(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto`, { ...AX, timeout: 10000 });
+            const c = r.data?.current;
+            if (!c) throw new Error('no weather');
+            const DESC = { 0: 'صافي ☀️', 1: 'صافي غالباً 🌤️', 2: 'غائم جزئياً ⛅', 3: 'غائم ☁️', 45: 'ضباب 🌫️', 48: 'ضباب متجمد 🌫️', 51: 'رذاذ خفيف 🌦️', 53: 'رذاذ 🌦️', 55: 'رذاذ كثيف 🌦️', 61: 'مطر خفيف 🌧️', 63: 'مطر 🌧️', 65: 'مطر غزير 🌧️', 71: 'ثلج خفيف 🌨️', 73: 'ثلج 🌨️', 75: 'ثلج كثيف 🌨️', 80: 'زخات مطر 🌧️', 81: 'زخات مطر 🌧️', 82: 'زخات مطر غزيرة 🌧️', 95: 'عاصفة رعدية ⛈️', 96: 'عاصفة رعدية مع برد ⛈️', 99: 'عاصفة رعدية مع برد ⛈️' };
+            await sendText(sock, from, `🌤️ *الطقس — ${name}*\nالحالة: ${DESC[c.weather_code] || '—'}\nالحرارة: ${c.temperature_2m}°م (إحساس ${c.apparent_temperature}°م)\nالرطوبة: ${c.relative_humidity_2m}%\nالرياح: ${c.wind_speed_10m} كم/س`, msg);
+        } catch { await sendText(sock, from, '❌ ما لقيت المدينة دي أو فشل جلب الطقس — جرب: .طقس الخرطوم', msg); }
         return true;
     }
     if (command === 'news') {
         try {
-            const r = await axios.get('https://www.reddit.com/r/worldnews/top.json?limit=5', { timeout: 20000, headers: { 'User-Agent': 'ItachiMD/1.0' } });
-            const posts = r.data?.data?.children || [];
-            let t = '📰 *أهم الأخبار*\n\n';
-            posts.forEach((p, i) => { t += `${i + 1}. ${p.data.title}\n`; });
-            await sendText(sock, from, t, msg);
+            const query = (q || '').trim();
+            const url = query
+                ? `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=ar&gl=EG&ceid=EG:ar`
+                : 'https://news.google.com/rss?hl=ar&gl=EG&ceid=EG:ar';
+            const r = await axios.get(url, { ...AX, timeout: 15000 });
+            const xml = String(r.data || '');
+            const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 5);
+            if (!items.length) throw new Error('no news');
+            const clean = s => (s || '').replace(/<!\[CDATA\[/g, '').replace(/\]\]>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+            const out = items.map((m, i) => {
+                const title = clean((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1]);
+                const link = clean((m[1].match(/<link>([\s\S]*?)<\/link>/) || [])[1]);
+                return `${i + 1}. *${title}*\n${link}`;
+            });
+            await sendText(sock, from, `📰 *${query ? `أخبار عن: ${query}` : 'أهم الأخبار'}*\n\n${out.join('\n\n')}`, msg);
         } catch { await sendText(sock, from, '❌ فشل جلب الأخبار', msg); }
         return true;
     }
@@ -3607,17 +3818,29 @@ async function handleWallpaper(sock, from, msg, q) {
         return true;
     }
     if (command === 'currency') {
-        if (!q) { await sendText(sock, from, '❌ مثال: .currency 100 USD PKR', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .تحويل_عملات 100 USD SDG\nأو: .دولار', msg); return true; }
         try {
             const parts = q.trim().split(/\s+/);
             const amount = parseFloat(parts[0]) || 1;
             const fromC = (parts[1] || 'USD').toUpperCase();
-            const toC = (parts[2] || 'PKR').toUpperCase();
+            const toC = (parts[2] || 'SDG').toUpperCase();
             const r = await axios.get(`https://open.er-api.com/v6/latest/${fromC}`, AX);
             const rate = r.data?.rates?.[toC];
             if (!rate) throw new Error('Invalid currency');
-            await sendText(sock, from, `💱 *${amount} ${fromC}* = *${(amount * rate).toFixed(2)} ${toC}*`, msg);
-        } catch { await sendText(sock, from, '❌ فشل تحويل العملات', msg); }
+            const AR_CUR = { USD: 'دولار أمريكي', SDG: 'جنيه سوداني', SAR: 'ريال سعودي', AED: 'درهم إماراتي', EGP: 'جنيه مصري', EUR: 'يورو', GBP: 'جنيه إسترليني', KWD: 'دينار كويتي', QAR: 'ريال قطري', TRY: 'ليرة تركية' };
+            const nm = c => AR_CUR[c] ? `${c} (${AR_CUR[c]})` : c;
+            await sendText(sock, from, `💱 *${amount} ${nm(fromC)}* = *${(amount * rate).toFixed(2)} ${nm(toC)}*\n(سعر الصرف: 1 ${fromC} = ${rate} ${toC})`, msg);
+        } catch { await sendText(sock, from, '❌ فشل تحويل العملات — تأكد من رموز العملات (مثال: USD SDG)', msg); }
+        return true;
+    }
+    if (command === 'dollar') {
+        try {
+            const r = await axios.get('https://open.er-api.com/v6/latest/USD', AX);
+            const rates = r.data?.rates || {};
+            const out = ['SDG', 'SAR', 'AED', 'EGP', 'EUR'].map(c => rates[c] ? `1 دولار = ${rates[c]} ${c}` : null).filter(Boolean);
+            if (!out.length) throw new Error('no rates');
+            await sendText(sock, from, `💵 *سعر الدولار اليوم*\n\n${out.join('\n')}`, msg);
+        } catch { await sendText(sock, from, '❌ فشل جلب سعر الدولار', msg); }
         return true;
     }
 
