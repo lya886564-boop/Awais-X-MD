@@ -195,7 +195,7 @@ const MENU_SECTIONS = [
     ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
-    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
+    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
@@ -686,7 +686,12 @@ function fmtTimeCAT(iso) {
 function dayCAT(iso) {
     try { return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Khartoum' }); } catch { return ''; }
 }
-function fmtMatch(ev, leagueName) {
+function dateStrCAT(iso) {
+    try { return new Date(iso).toLocaleDateString('ar-EG', { timeZone: 'Africa/Khartoum', weekday: 'long', day: 'numeric', month: 'long' }); } catch { return ''; }
+}
+// سطر واحد مرتب لمباراة (بدون اسم الدوري — الدوري بيكون عنوان المجموعة).
+// جارية: 🔴 65'  ليفربول 2 - 0 تشيلسي | قادمة: ⏰ 21:00  أرسنال × تشيلسي | انتهت: ✅ مان سيتي 3 - 1 نيوكاسل
+function fmtMatch(ev) {
     const comp = (ev.competitions && ev.competitions[0]) || {};
     const home = (comp.competitors || []).find(c => c.homeAway === 'home');
     const away = (comp.competitors || []).find(c => c.homeAway === 'away');
@@ -695,10 +700,9 @@ function fmtMatch(ev, leagueName) {
     const an = arTeam(away.team?.displayName, away.team?.shortDisplayName);
     const st = ev.status?.type?.state;
     const clock = ev.status?.displayClock || ev.status?.type?.shortDetail || '';
-    const lg = leagueName ? ' — ' + leagueName : '';
-    if (st === 'in') return `🔴 *${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}* (${clock})${lg}`;
-    if (st === 'post') return `✅ ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an} (انتهت)${lg}`;
-    return `⏰ ${fmtTimeCAT(ev.date)} — ${hn} × ${an}${lg}`;
+    if (st === 'in') return `🔴 ${clock}  ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
+    if (st === 'post') return `✅ ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
+    return `⏰ ${fmtTimeCAT(ev.date)}  ${hn} × ${an}`;
 }
 async function espnScoreboard(leagueCode) {
     try {
@@ -716,37 +720,52 @@ async function handleMatches(sock, from, msg, q) {
         }
         const data = await espnScoreboard(lg[0]);
         if (!data || !(data.events || []).length) { await sendText(sock, from, '❌ ما لقيت مباريات للدوري ده هسه، جرب تاني بعد شوية', msg); return; }
+        const order = { in: 0, pre: 1, post: 2 };
+        const evs = (data.events || []).slice().sort((a, b) => ((order[a.status?.type?.state] ?? 1) - (order[b.status?.type?.state] ?? 1)) || (new Date(a.date) - new Date(b.date)));
         const lines = [];
-        for (const ev of data.events.slice(0, 10)) {
-            const s = fmtMatch(ev, null);
+        for (const ev of evs.slice(0, 10)) {
+            const s = fmtMatch(ev);
             if (s) lines.push(s);
         }
-        await sendText(sock, from, `⚽ *${lg[1]}*\n\n${lines.join('\n')}`, msg);
+        const d = dateStrCAT(evs[0]?.date || new Date().toISOString());
+        await sendText(sock, from, `⚽ *${lg[1]} — ${d}*\n\n${lines.join('\n')}`, msg);
         return;
     }
-    // مباريات اليوم من الدوريات الكبيرة
+    // مباريات اليوم من الدوريات الكبيرة — مرتبة: قسم (جارية/اليوم/القادمة) ← دوري ← مباراة
     const codes = [['eng.1', 'الإنجليزي'], ['esp.1', 'الإسباني'], ['ita.1', 'الإيطالي'], ['ger.1', 'الألماني'], ['fra.1', 'الفرنسي'], ['uefa.champions', 'الأبطال'], ['ned.1', 'الهولندي']];
     const results = await Promise.allSettled(codes.map(([c]) => espnScoreboard(c)));
     const today = dayCAT(new Date().toISOString());
-    const live = [], todays = [], upcoming = [];
+    const sections = { live: new Map(), today: new Map(), upcoming: new Map() };
+    const pushTo = (map, lgName, s) => { if (!map.has(lgName)) map.set(lgName, []); map.get(lgName).push(s); };
     results.forEach((r, i) => {
         if (r.status !== 'fulfilled' || !r.value) return;
         const lgName = codes[i][1];
         for (const ev of r.value.events || []) {
             const st = ev.status?.type?.state;
-            const s = fmtMatch(ev, lgName);
+            const s = fmtMatch(ev);
             if (!s) continue;
-            if (st === 'in') live.push(s);
-            else if (dayCAT(ev.date) === today) todays.push(s);
-            else if (st === 'pre') upcoming.push(s);
+            if (st === 'in') pushTo(sections.live, lgName, s);
+            else if (dayCAT(ev.date) === today) pushTo(sections.today, lgName, s);
+            else if (st === 'pre') pushTo(sections.upcoming, lgName, s);
         }
     });
-    let out = '⚽ *مباريات اليوم*\n';
-    if (live.length) out += `\n🔴 *جارية الآن:*\n${live.join('\n')}\n`;
-    if (todays.length) out += `\n📅 *اليوم:*\n${todays.slice(0, 10).join('\n')}\n`;
-    if (!live.length && !todays.length) {
-        if (upcoming.length) out += `\n⏭️ *القادمة:*\n${upcoming.slice(0, 8).join('\n')}\n`;
-        else out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
+    const renderSection = (title, map, limit) => {
+        if (!map.size) return '';
+        let t = `\n${title}\n`;
+        let n = 0;
+        for (const [lgName, lines] of map) {
+            if (n >= limit) break;
+            t += `*${lgName}*\n`;
+            for (const s of lines) { if (n >= limit) break; t += s + '\n'; n++; }
+        }
+        return t;
+    };
+    let out = `⚽ *مباريات اليوم — ${dateStrCAT(new Date().toISOString())}*`;
+    out += renderSection('\n🔴 *جارية الآن*', sections.live, 10);
+    out += renderSection('\n📅 *اليوم*', sections.today, 10);
+    if (!sections.live.size && !sections.today.size) {
+        out += renderSection('\n⏭️ *القادمة*', sections.upcoming, 8);
+        if (!sections.upcoming.size) out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
     }
     out += `\n\nلدوري معين: .مباريات انجليزي\nللترتيب: .ترتيب_الدوري انجليزي`;
     await sendText(sock, from, out, msg);
@@ -766,12 +785,49 @@ async function handleStandings(sock, from, msg, q) {
             const stats = {};
             for (const s of e.stats || []) stats[s.name] = s.displayValue;
             const name = arTeam(e.team?.displayName, e.team?.shortDisplayName);
-            return `${i + 1}. ${name} — ${stats.points || 0} نقطة (${stats.gamesPlayed || 0} مباراة)`;
+            const wdl = (stats.wins !== undefined && stats.ties !== undefined && stats.losses !== undefined)
+                ? ` • ف${stats.wins} ت${stats.ties} خ${stats.losses}` : '';
+            return `${i + 1}. ${name} — ${stats.points || 0} نقطة${wdl} (${stats.gamesPlayed || 0} مباراة)`;
         });
         await sendText(sock, from, `🏆 *ترتيب ${lg[1]}*\n\n${lines.join('\n')}`, msg);
     } catch {
         await sendText(sock, from, '❌ ما قدرت أجيب الترتيب هسه، جرب تاني بعد شوية', msg);
     }
+}
+
+// ── تنظيف الرام (.تنظيف_الرام) — للمالك بس ──
+// بيمسح الرسائل القديمة من كاش منع الحذف/التعديل (أكبر مستهلك للرام: لحد 1000 رسالة
+// لكل جلسة، وبعضها فيه وسائط) ويخلي أحدث 200 رسالة بس. الألعاب النشطة والأصوات
+// المحفوظة ما بتتمسح لأنها لسه قيد الاستعمال. لو نود شغال بـ --expose-gc بيفرض
+// جمع القمامة عشان رقم الذاكرة بعد التنظيف يكون حقيقي.
+function fmtMB(b) { return (b / 1048576).toFixed(1); }
+async function handleCleanRam(sock, from, msg, isFromMe) {
+    if (!isFromMe) { await sendText(sock, from, '🔒 الأمر ده للمالك بس', msg); return; }
+    const before = process.memoryUsage();
+    let droppedMsgs = 0, sessions = 0, totalMsgs = 0;
+    for (const m of sessionCaches.values()) {
+        sessions++;
+        totalMsgs += m.size;
+        if (m.size > 200) {
+            const drop = m.size - 200;
+            for (const key of [...m.keys()].slice(0, drop)) m.delete(key);
+            droppedMsgs += drop;
+        }
+    }
+    msgCache.clear();
+    let gc = false;
+    if (typeof global.gc === 'function') { try { global.gc(); gc = true; } catch {} }
+    const after = process.memoryUsage();
+    const freed = (before.heapUsed - after.heapUsed) / 1048576;
+    let out = `🧹 *تنظيف الرام*\n\n`;
+    out += `🗑️ رسائل قديمة اتمسحت: ${droppedMsgs} من ${totalMsgs} (الجلسات: ${sessions})\n`;
+    out += `🎮 ألعاب نشطة: ${activeGames.size} (ما اتمسحت)\n`;
+    out += `🎙️ أصوات محفوظة: ${pendingStickerVoice.size} (ما اتمسحت)\n\n`;
+    out += `💾 قبل: ${fmtMB(before.heapUsed)} MB (إجمالي الرام: ${fmtMB(before.rss)} MB)\n`;
+    out += `💾 بعد: ${fmtMB(after.heapUsed)} MB (إجمالي الرام: ${fmtMB(after.rss)} MB)\n`;
+    if (freed > 0.5) out += `✅ اتوفرت ${freed.toFixed(1)} MB من الذاكرة`;
+    else out += `✅ الكاش اتنضف — الذاكرة هتتحرر تلقائياً لما يحتاجها النظام`;
+    await sendText(sock, from, out, msg);
 }
 
 // ── ISLAMIC ───────────────────────────────────────
@@ -2201,7 +2257,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
         'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
-        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
+        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
@@ -2389,6 +2445,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'phonelookup') { await handlePhoneLookup(sock, from, msg, q); return true; }
     if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
     if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
+    if (command === 'cleanram') { await handleCleanRam(sock, from, msg, isFromMe); return true; }
     if (command === 'ping') {
         const start = Date.now();
         await sendText(sock, from, `🏓 بونغ! ${Date.now() - start} مللي ثانية`, msg);
