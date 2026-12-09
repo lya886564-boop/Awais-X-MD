@@ -23,6 +23,7 @@ try { Jimp = require('jimp').Jimp; } catch {}
 
 const yt = require('./lib/youtube');
 const { toAudio, toSticker } = require('./lib/converter');
+const { buildSoundSticker, sendSoundSticker } = require('./lib/sound-sticker');
 
 // Per session settings store.
 // Every WhatsApp number has its OWN settings file: sessions/<id>/settings.json (so one user can never change
@@ -151,7 +152,7 @@ const MENU_SECTIONS = [
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
     ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
-    ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","سرقة_ملصق"]],
+    ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
@@ -1610,7 +1611,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
-        'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','سرقة_ملصق':'steal',
+        'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts',
@@ -2227,29 +2228,60 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'tomp3') {
         await sendText(sock, from, '🎵 ردّ على فيديو بالأمر .tomp3 لاستخراج الصوت.', msg); return true;
     }
-    if (command === 'sticker' || command === 's' || command === 'vsticker') {
-        // ستيكر من صورة (ثابت) أو من فيديو (متحرك، زي ميزة واتساب الجديدة) — بدون صوت، الستيكرات ما بتشيل صوت.
+    // جلب وسائط الستيكر: الفيديو/الصورة المرسلة مع الأمر، أو المردود عليها
+    async function getStickerMedia(sock, from, msg) {
+        const ownType = msg.message?.videoMessage ? 'videoMessage' : msg.message?.imageMessage ? 'imageMessage' : null;
+        const context = msg.message?.extendedTextMessage?.contextInfo
+            || msg.message?.imageMessage?.contextInfo
+            || msg.message?.videoMessage?.contextInfo;
+        const quoted = context?.quotedMessage;
+        const quotedMedia = quoted?.viewOnceMessage?.message || quoted?.viewOnceMessageV2?.message || quoted;
+        const qType = quotedMedia ? Object.keys(quotedMedia)[0] : null;
+        const dlOpts = { logger: require('pino')({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage };
+        if (ownType) {
+            const buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(msg, 'buffer', {}, dlOpts).catch(() => null);
+            return { buffer, isVideo: ownType === 'videoMessage' };
+        }
+        if (qType === 'videoMessage' || qType === 'imageMessage') {
+            const buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(
+                { message: quotedMedia, key: { remoteJid: from, id: context.stanzaId || msg.key.id } },
+                'buffer', {}, dlOpts).catch(() => null);
+            return { buffer, isVideo: qType === 'videoMessage' };
+        }
+        return { buffer: null, isVideo: false };
+    }
+    if (command === 'soundsticker') {
+        // ستيكر صوتي: فيديو + صوته الأصلي (ميزة واتساب الجديدة) — المستلم بضغط على أيقونة الصوت عشان يسمعه.
         try {
-            const ownType = msg.message?.videoMessage ? 'videoMessage' : msg.message?.imageMessage ? 'imageMessage' : null;
-            const context = msg.message?.extendedTextMessage?.contextInfo
-                || msg.message?.imageMessage?.contextInfo
-                || msg.message?.videoMessage?.contextInfo;
-            const quoted = context?.quotedMessage;
-            const quotedMedia = quoted?.viewOnceMessage?.message || quoted?.viewOnceMessageV2?.message || quoted;
-            const qType = quotedMedia ? Object.keys(quotedMedia)[0] : null;
-            let buffer = null, isVideo = false;
-            const dlOpts = { logger: require('pino')({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage };
-            if (ownType) {
-                isVideo = ownType === 'videoMessage';
-                buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(msg, 'buffer', {}, dlOpts).catch(() => null);
-            } else if (qType === 'videoMessage' || qType === 'imageMessage') {
-                isVideo = qType === 'videoMessage';
-                buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(
-                    { message: quotedMedia, key: { remoteJid: from, id: context.stanzaId || msg.key.id } },
-                    'buffer', {}, dlOpts).catch(() => null);
+            const { buffer, isVideo } = await getStickerMedia(sock, from, msg);
+            if (!buffer || !isVideo) {
+                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو الأصلي.', msg);
+                return true;
             }
+            if (buffer.length > 32 * 1024 * 1024) {
+                await sendText(sock, from, '❌ الفيديو كبير جداً (الحد 32 ميجا)، جرّب مقطع أقصر.', msg);
+                return true;
+            }
+            await react(sock, msg, '🔊');
+            const media = await buildSoundSticker(buffer);
+            if (!media) {
+                await sendText(sock, from, '❌ الفيديو ده ما فيه صوت — الستيكر الصوتي محتاج فيديو فيه صوت.\nجرّب .ستيكر_فيديو للستيكر المتحرك الصامت.', msg);
+                return true;
+            }
+            await sendSoundSticker(sock, from, media, msg);
+            await sendText(sock, from, '🔊 تم إرسال الستيكر الصوتي! (اضغط على أيقونة الصوت في الستيكر عشان تسمعه)', msg);
+        } catch (e) {
+            console.log('Sound sticker error:', e.message);
+            await sendText(sock, from, '❌ فشل صنع الستيكر الصوتي، جرّب فيديو أقصر.', msg);
+        }
+        return true;
+    }
+    if (command === 'sticker' || command === 's' || command === 'vsticker') {
+        // ستيكر من صورة (ثابت) أو من فيديو (متحرك، زي ميزة واتساب) — بدون صوت.
+        try {
+            const { buffer, isVideo } = await getStickerMedia(sock, from, msg);
             if (!buffer) {
-                await sendText(sock, from, isVideo || command === 'vsticker'
+                await sendText(sock, from, command === 'vsticker'
                     ? '🎬 ردّ على فيديو بالأمر .ستيكر_فيديو لصنع ستيكر فيديو متحرك.'
                     : '🎨 ردّ على صورة/فيديو بالأمر .sticker لصنع ملصق.', msg);
                 return true;
