@@ -58,7 +58,8 @@ function getSessionSettings(chatId) {
             goodbyeMsg: cfg.goodbyeMsg || '',
             botImg: '',
             activeGroups: [],
-            aiChats: []
+            aiChats: [],
+            gamePoints: {}
         };
         let own = {};
         try { own = JSON.parse(fs.readFileSync(settingsFile(chatId), 'utf8')) || {}; } catch { /* first start: defaults */ }
@@ -159,8 +160,8 @@ const MENU_SECTIONS = [
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
-    ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","مسابقة","اسئلة_انمي"]],
-    ["ألعاب", ["لغز","رقم","حجر"]],
+    ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
+    ["ألعاب", ["لغز","رقم","حجر","بنك","المتصدرين","مسخرة"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
 ];
@@ -1223,6 +1224,103 @@ function normalizeAnswer(t) {
         .trim();
 }
 
+// مسافة ليفنشتاين — عشان اللعبة ما تتشدد في الإملاء (غلطة حرف أو حرفين مقبولة)
+function levenshtein(a, b) {
+    a = String(a || ''); b = String(b || '');
+    if (a === b) return 0;
+    if (!a.length) return b.length;
+    if (!b.length) return a.length;
+    const prev = new Array(b.length + 1);
+    for (let j = 0; j <= b.length; j++) prev[j] = j;
+    for (let i = 1; i <= a.length; i++) {
+        let cur = i, diag = prev[0];
+        prev[0] = i;
+        for (let j = 1; j <= b.length; j++) {
+            const tmp = prev[j];
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            prev[j] = Math.min(prev[j] + 1, cur + 1, diag + cost);
+            cur = prev[j];
+            diag = tmp;
+        }
+    }
+    return prev[b.length];
+}
+
+// مطابقة مرنة: صح لو الاسم نفسه، أو جزء منه، أو قريب منه في الإملاء.
+// (الأسماء القصيرة: غلطة حرف واحدة؛ الطويلة: ~20% من الحروف)
+function fuzzyMatch(guess, accepted) {
+    guess = normalizeAnswer(guess);
+    if (!guess) return false;
+    for (const a of accepted) {
+        const t = normalizeAnswer(a);
+        if (!t) continue;
+        if (guess === t) return true;
+        if (guess.length >= 3 && t.length >= 4 && (t.includes(guess) || guess.includes(t))) return true;
+        const maxLen = Math.max(guess.length, t.length);
+        const allowed = maxLen <= 4 ? 1 : Math.max(1, Math.floor(maxLen * 0.2));
+        if (Math.abs(guess.length - t.length) <= allowed && levenshtein(guess, t) <= allowed) return true;
+    }
+    return false;
+}
+
+// أقرب مسافة إملائية بين التخمين والإجابات المقبولة — للتنبيه "قريب شديد!"
+function closestDistance(guess, accepted) {
+    guess = normalizeAnswer(guess);
+    let best = Infinity;
+    for (const a of accepted) {
+        const t = normalizeAnswer(a);
+        if (!t) continue;
+        const d = levenshtein(guess, t);
+        if (d < best) best = d;
+    }
+    return best;
+}
+
+// ── نظام النقاط والبنك: كل إجابة صحيحة بتدي نقط بتتخزن في بنك اللاعب ──
+function getGamePoints(chatId) {
+    const s = getSessionSettings(chatId);
+    if (!s.gamePoints) s.gamePoints = {};
+    return s.gamePoints;
+}
+function saveGamePoints(chatId) {
+    setSessionSetting(chatId, 'gamePoints', getGamePoints(chatId));
+}
+function awardGamePoints(chatId, sender, amount) {
+    const pts = getGamePoints(chatId);
+    const e = pts[sender] || (pts[sender] = { points: 0 });
+    e.points += amount;
+    saveGamePoints(chatId);
+    return e.points;
+}
+function getGameRank(chatId, sender) {
+    const pts = getGamePoints(chatId);
+    const sorted = Object.entries(pts).sort((a, b) => b[1].points - a[1].points);
+    const idx = sorted.findIndex(([jid]) => jid === sender);
+    return { rank: idx >= 0 ? idx + 1 : 0, total: sorted.length };
+}
+
+// مسخرة خفيفة — للجولات اللي ما في زول عرفها
+const GAME_ROASTS = [
+    '😂 ما في زول عرفها؟ دي كانت ساهلة!',
+    '🤣 يا جماعة، دي أسهل من كده ما في!',
+    '😅 شكلكم نمتوا في الجولة دي',
+    '🫠 الإجابة كانت قدامكم وانتو بتتفرجوا',
+    '😂 لو دي صعبة عليكم، جربوا .تخمين ساهل',
+    '🤡 الجولة دي راحت عليكم',
+    '😴 صحيتوا ولا لسه؟ الإجابة كانت واضحة',
+    '🤷 ما في زول؟ طيب الجولة الجاية أسهل',
+];
+const ROAST_LINES = [
+    '😂 يا زول، إنت لعبت ولا جيت تتفرج؟',
+    '🤣 إجاباتك كلها غلط، بس المحاولة حلوة',
+    '😅 شكلك بتلعب من غير ما تشوف الصورة',
+    '🫠 جرب .تخمين ساهل، يمكن تظبط معاك',
+    '😂 النقط عندك صفر؟ لا لا، ده إنجاز برضو',
+    '🤡 البوت عرفها وإنت لا؟ عيب عليك',
+    '😂 إجابتك دي أغرب من السؤال نفسه',
+    '🤣 خليك في التشجيع، اللعب ما ليك',
+];
+
 function decodeHtmlEntities(s) {
     return String(s || '')
         .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
@@ -1288,7 +1386,7 @@ async function fetchGuessCharacter() {
     // Jikan (MyAnimeList) مع إعادة المحاولة — مرات بيعلق أو بيحد من الطلبات.
     for (let attempt = 0; attempt < 3; attempt++) {
         try {
-            const page = 1 + Math.floor(Math.random() * 5);
+            const page = 1 + Math.floor(Math.random() * 10);
             const r = await axios.get(`https://api.jikan.moe/v4/top/characters?page=${page}`, { ...AX, timeout: 15000 });
             const list = r.data?.data || [];
             if (!list.length) throw new Error('no characters');
@@ -1307,7 +1405,7 @@ async function fetchGuessCharacter() {
     }
     // بديل: AniList GraphQL — استعلام واحد يجيب الاسم والصورة واسم الأنمي.
     try {
-        const page = 1 + Math.floor(Math.random() * 5);
+        const page = 1 + Math.floor(Math.random() * 10);
         const query = `query { Page(page: ${page}, perPage: 25) { characters(sort: FAVOURITES_DESC) { name { full } image { large } media { nodes { title { romaji } } } } } }`;
         const r = await axios.post('https://graphql.anilist.co', { query }, { ...AX, timeout: 15000 });
         const list = r.data?.data?.Page?.characters || [];
@@ -1328,29 +1426,86 @@ function guessAnswerParts(game) {
     };
 }
 
-// mode: 'full' = الصورة الكاملة (.تخمين)، 'eyes' = العيون بس (.تخمين 2)
+// مستويات التخمين: 'full' = ساهل (.تخمين)، 'eyes' = وسط (.تخمين 2)، 'hard' = صعب (.تخمين 3)
 async function startGuessGame(sock, from, msg, mode) {
-    mode = mode === 'eyes' ? 'eyes' : 'full';
-    const againCmd = mode === 'eyes' ? '.تخمين 2' : '.تخمين';
+    mode = mode === 'eyes' ? 'eyes' : mode === 'hard' ? 'hard' : 'full';
     if (activeGames.has(from)) {
         await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على التحدي الحالي، أو اكتب .تخمين ايقاف عشان توقفها', msg);
         return;
     }
-    if (mode === 'eyes' && !Jimp) {
-        await sendText(sock, from, '❌ لعبة العيون ما متاحة هسه، جرب .تخمين للصورة الكاملة', msg);
+    if ((mode === 'eyes' || mode === 'hard') && !Jimp) {
+        await sendText(sock, from, '❌ المستوى ده ما متاح هسه، جرب .تخمين للصورة الكاملة', msg);
         return;
     }
-    await react(sock, msg, mode === 'eyes' ? '👀' : '🎌');
+    await react(sock, msg, mode === 'eyes' ? '👀' : mode === 'hard' ? '😈' : '🎌');
+    activeGames.set(from, { type: 'guess', kind: 'char', mode, answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false });
+    await askGuessRound(sock, from, msg);
+}
+
+// تخمين الأنمي من صورة البوستر — .تخمين_انمي
+async function startAnimeGuessGame(sock, from, msg) {
+    if (activeGames.has(from)) {
+        await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على التحدي الحالي، أو اكتب .تخمين_انمي ايقاف عشان توقفها', msg);
+        return;
+    }
+    await react(sock, msg, '🎌');
+    activeGames.set(from, { type: 'anime', kind: 'anime', mode: 'full', answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false });
+    await askGuessRound(sock, from, msg);
+}
+
+// أنمي عشوائي من الأعلى تقييماً — للعبة تخمين الأنمي من البوستر
+async function fetchGuessAnime() {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const page = 1 + Math.floor(Math.random() * 10);
+            const r = await axios.get(`https://api.jikan.moe/v4/top/anime?page=${page}`, { ...AX, timeout: 15000 });
+            const list = r.data?.data || [];
+            if (!list.length) throw new Error('no anime');
+            const a = list[Math.floor(Math.random() * list.length)];
+            const imgUrl = a.images?.jpg?.image_url || a.images?.jpg?.large_image_url;
+            const name = a.title_english || a.title;
+            if (!imgUrl || !name) throw new Error('no image');
+            return { name, nicknames: (a.synonyms || []).filter(s => typeof s === 'string'), imgUrl, anime: '' };
+        } catch (e) {
+            if (attempt < 2) await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+        }
+    }
     try {
-        const ch = await fetchGuessCharacter();
-        if (!ch) throw new Error('no character');
-        // تنزيل الصورة الكاملة
-        const imgRes = await axios.get(ch.imgUrl, { responseType: 'arraybuffer', timeout: 20000 });
+        const page = 1 + Math.floor(Math.random() * 10);
+        const query = `query { Page(page: ${page}, perPage: 25) { media(type: ANIME, sort: POPULARITY_DESC) { title { romaji english } coverImage { large } synonyms } } }`;
+        const r = await axios.post('https://graphql.anilist.co', { query }, { ...AX, timeout: 15000 });
+        const list = r.data?.data?.Page?.media || [];
+        if (!list.length) throw new Error('no anime');
+        const a = list[Math.floor(Math.random() * list.length)];
+        const imgUrl = a.coverImage?.large;
+        const name = a.title?.english || a.title?.romaji;
+        if (!imgUrl || !name) throw new Error('no image');
+        return { name, nicknames: a.synonyms || [], imgUrl, anime: '' };
+    } catch {}
+    return null;
+}
+
+// جولة تخمين واحدة — مستمرة تلقائياً لحد .تخمين ايقاف (أو .تخمين_انمي ايقاف)
+async function askGuessRound(sock, from, msg) {
+    const game = activeGames.get(from);
+    if (!game || (game.type !== 'guess' && game.type !== 'anime')) return;
+    if (game.timer) { clearTimeout(game.timer); game.timer = null; }
+    game.advancing = false;
+    game.nearMissSent = false;
+    game.answerAr = undefined;
+    game.animeAr = undefined;
+    const againCmd = game.kind === 'anime' ? '.تخمين_انمي' : game.mode === 'eyes' ? '.تخمين 2' : game.mode === 'hard' ? '.تخمين 3' : '.تخمين';
+    const stopCmd = game.kind === 'anime' ? '.تخمين_انمي ايقاف' : '.تخمين ايقاف';
+    try {
+        const item = game.kind === 'anime' ? await fetchGuessAnime() : await fetchGuessCharacter();
+        if (!item) throw new Error('no item');
+        const imgRes = await axios.get(item.imgUrl, { responseType: 'arraybuffer', timeout: 20000 });
         const fullBuf = Buffer.from(imgRes.data);
         let showBuf = fullBuf;
-        let caption = `🎌 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟\n\n✍️ اكتب الاسم في رسالة عادية\n⏰ عندك 60 ثانية\n\n👀 عايز التحدي الأصعب؟ جرب .تخمين 2`;
-        if (mode === 'eyes') {
-            // قص شريط العيون بس (22-40% من ارتفاع الصورة)
+        let caption;
+        if (game.kind === 'anime') {
+            caption = `🎌 *لعبة تخمين الأنمي!*\nشنو اسم الأنمي ده؟\n\n✍️ اكتب الاسم في رسالة عادية (بالعربي أو الإنجليزي)\n⏰ عندك 60 ثانية\n\n🔁 التخمين مستمر — اكتب ${stopCmd} عشان توقفها`;
+        } else if (game.mode === 'eyes') {
             const img = await Jimp.read(fullBuf);
             const W = img.bitmap.width, H = img.bitmap.height;
             const cropW = Math.round(W * 0.80), cropH = Math.round(H * 0.18);
@@ -1358,47 +1513,60 @@ async function startGuessGame(sock, from, msg, mode) {
                 .crop({ x: Math.round(W * 0.10), y: Math.round(H * 0.22), w: cropW, h: cropH })
                 .resize({ w: 720, h: Math.max(1, Math.round(cropH * 720 / cropW)) })
                 .getBuffer('image/jpeg');
-            caption = `👀 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟ دي صورة عيونها بس!\n\n✍️ اكتب الاسم في رسالة عادية\n⏰ عندك 60 ثانية\n\n🖼️ عايز الصورة الكاملة؟ جرب .تخمين`;
+            caption = `👀 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟ دي صورة عيونها بس!\n\n✍️ اكتب الاسم في رسالة عادية (بالعربي أو الإنجليزي)\n⏰ عندك 60 ثانية\n\n🟡 المستوى: وسط — العيون بس\n😈 عايز الأصعب؟ جرب .تخمين 3\n🔁 التخمين مستمر — اكتب ${stopCmd} عشان توقفها`;
+        } else if (game.mode === 'hard') {
+            try {
+                showBuf = await (await Jimp.read(fullBuf)).clone().pixelate(16).getBuffer('image/jpeg');
+            } catch { showBuf = fullBuf; }
+            caption = `😈 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟ الصورة مبكسلة!\n\n✍️ اكتب الاسم في رسالة عادية (بالعربي أو الإنجليزي)\n⏰ عندك 60 ثانية\n\n🔴 المستوى: صعب — الصورة مبكسلة\n🟢 عايز الأسهل؟ جرب .تخمين\n🔁 التخمين مستمر — اكتب ${stopCmd} عشان توقفها`;
+        } else {
+            caption = `🎌 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟\n\n✍️ اكتب الاسم في رسالة عادية (بالعربي أو الإنجليزي)\n⏰ عندك 60 ثانية\n\n🟢 المستوى: ساهل — الصورة الكاملة\n👀 عايز تحدي؟ جرب .تخمين 2 أو .تخمين 3\n🔁 التخمين مستمر — اكتب ${stopCmd} عشان توقفها`;
         }
-        const accepted = new Set([normalizeAnswer(ch.name)]);
-        const first = String(ch.name).trim().split(/\s+/)[0];
+        const accepted = new Set([normalizeAnswer(item.name)]);
+        const first = String(item.name).trim().split(/\s+/)[0];
         if (first && first.length >= 3) accepted.add(normalizeAnswer(first));
-        for (const nick of (ch.nicknames || [])) { const n = normalizeAnswer(nick); if (n) accepted.add(n); }
-        const game = { type: 'guess', answer: ch.name, anime: ch.anime, accepted: [...accepted], fullBuf, timer: null };
-        // ترجمة اسم الشخصية والأنمي للعربي (بدون انتظار) — عشان اللعبة تقبل الإجابة
-        // بالعربي ("لولوش" = Lelouch) وتعرض الاسم بالعربي في النهاية.
-        translateToAr(ch.name).then(ar => {
+        for (const nick of (item.nicknames || [])) { const n = normalizeAnswer(nick); if (n) accepted.add(n); }
+        game.answer = item.name;
+        game.anime = item.anime || '';
+        game.accepted = [...accepted];
+        game.fullBuf = fullBuf;
+        // ترجمة الاسم للعربي (بدون انتظار) — عشان اللعبة تقبل الإجابة بالعربي
+        // ("لولوش" = Lelouch) وتعرض الاسم بالعربي في النهاية.
+        translateToAr(item.name).then(ar => {
             const g = activeGames.get(from);
-            if (!g || g.type !== 'guess' || !ar || ar === ch.name) return;
+            if (!g || (g.type !== 'guess' && g.type !== 'anime') || !ar || ar === item.name) return;
             g.answerAr = ar;
             const n = normalizeAnswer(ar); if (n && !g.accepted.includes(n)) g.accepted.push(n);
             const f = normalizeAnswer(ar.trim().split(/\s+/)[0]);
             if (f && f.length >= 2 && !g.accepted.includes(f)) g.accepted.push(f);
         }).catch(() => {});
-        if (ch.anime) {
-            translateToAr(ch.anime).then(ar => {
+        if (item.anime) {
+            translateToAr(item.anime).then(ar => {
                 const g = activeGames.get(from);
-                if (g && g.type === 'guess' && ar && ar !== ch.anime) g.animeAr = ar;
+                if (g && (g.type === 'guess' || g.type === 'anime') && ar && ar !== item.anime) g.animeAr = ar;
             }).catch(() => {});
         }
         game.timer = setTimeout(async () => {
-            if (!activeGames.has(from)) return;
-            activeGames.delete(from);
+            const g = activeGames.get(from);
+            if (!g || (g.type !== 'guess' && g.type !== 'anime') || g.advancing) return;
+            g.advancing = true;
             try {
-                const parts = guessAnswerParts(game);
+                const parts = guessAnswerParts(g);
+                const lbl = g.kind === 'anime' ? 'الأنمي' : 'الشخصية';
                 await sock.sendMessage(from, {
-                    image: game.fullBuf,
-                    caption: `⏰ انتهى الوقت! ما في زول عرفها\nالشخصية كانت: *${parts.name}*${parts.anime ? `\nمن أنمي: ${parts.anime}` : ''}\nالعب تاني: ${againCmd}`
+                    image: g.fullBuf,
+                    caption: `⏰ انتهى الوقت! ما في زول عرفها\n${lbl} كان: *${parts.name}*${parts.anime ? `\nمن أنمي: ${parts.anime}` : ''}\n${GAME_ROASTS[Math.floor(Math.random() * GAME_ROASTS.length)]}\n\n🔜 الجولة الجاية...`
                 });
             } catch {}
+            await askGuessRound(sock, from, msg);
         }, 60000);
-        activeGames.set(from, game);
         await sock.sendMessage(from, {
             image: showBuf,
             caption
         }, { quoted: msg });
     } catch (e) {
-        await sendText(sock, from, `❌ ما قدرت أبدأ اللعبة هسه (مشكلة في الاتصال)، جرب ${againCmd} تاني بعد شوية`, msg);
+        endGame(from);
+        await sendText(sock, from, `❌ ما قدرت أبدأ الجولة هسه (مشكلة في الاتصال)، جرب ${againCmd} تاني بعد شوية`, msg);
     }
 }
 
@@ -1418,6 +1586,34 @@ const ARABIC_QUIZ_QUESTIONS = [
     { q: 'كم سيفاً يستخدم رورونوا زورو في القتال؟', options: ['ثلاثة', 'واحد', 'اثنان', 'أربعة'], correct: 0 },
     { q: 'في أنمي بوكيمون، ما اسم المدرب البطل؟', options: ['آش كيتشوم', 'بروك', 'غاري أوك', 'ماكس'], correct: 0 },
     { q: 'ما اسم أنمي كرة الطائرة الشهير؟', options: ['هايكيو', 'سلام دانك', 'كوروكو نو باسكت', 'كابتن تسوباسا'], correct: 0 },
+    { q: 'في أنمي قاتل الشياطين، ما اسم بطل القصة؟', options: ['تانجيرو كامادو', 'زينيتسو أغاتسوما', 'إينوسوكي هاشيبيرا', 'غيو توميوكا'], correct: 0 },
+    { q: 'في أنمي جوجوتسو كايسن، من هو أقوى ساحر؟', options: ['غوجو ساتورو', 'يوجي إيتادوري', 'ميغومي فوشيغورو', 'سوكونا'], correct: 0 },
+    { q: 'في أنمي ون بيس، ما اسم سفينة لوفي؟', options: ['ثاوزند ساني', 'غوينغ ميري', 'أورو جاكسون', 'ريد فورس'], correct: 0 },
+    { q: 'في أنمي دراغون بول، من هو أمير السايان؟', options: ['فيجيتا', 'غوكو', 'بيكولو', 'غوهان'], correct: 0 },
+    { q: 'في أنمي بليتش، ما اسم سيف إيتشيغو؟', options: ['زانغيتسو', 'سينبونزاكورا', 'هيورينمارو', 'زابيمارو'], correct: 0 },
+    { q: 'في أنمي الكيميائي المعدني، من هو الأخ الأصغر لإدوارد؟', options: ['ألفونس إلريك', 'روي موستانغ', 'مايس هيوز', 'سكار'], correct: 0 },
+    { q: 'في أنمي هنتر x هنتر، ما اسم تقنية غون الشهيرة؟', options: ['الجاجانكين', 'الرن', 'الإين', 'الزيتسو'], correct: 0 },
+    { q: 'في أنمي بوكيمون، إلى ماذا يتطور بيكاتشو؟', options: ['رايتشو', 'بيتشو', 'إيفي', 'فولتورب'], correct: 0 },
+    { q: 'في أنمي ديث نوت، ما اسم الشينيغامي الذي يرافق لايت؟', options: ['ريوك', 'ريم', 'سيدو', 'جيلوس'], correct: 0 },
+    { q: 'في أنمي هجوم العمالقة، ما هو لقب ليفاي؟', options: ['أقوى جندي في البشرية', 'قائد الفيلق', 'ملك الجدران', 'النمر الأبيض'], correct: 0 },
+    { q: 'في أنمي ناروتو، من هو معلم ناروتو الأول؟', options: ['إروكا أومينو', 'جيرايا', 'كاكاشي', 'تسونادي'], correct: 0 },
+    { q: 'في أنمي ناروتو، ما اسم الوحش ذي الذيول التسعة داخل ناروتو؟', options: ['كوراما', 'شوكاكو', 'ماتاتابي', 'إيسوبو'], correct: 0 },
+];
+
+// اقتباسات أنمي مشهورة بالعربي — .اقتباس_انمي
+const ANIME_QUOTES = [
+    { t: 'من يكسر القواعد فهو حثالة، لكن من يتخلى عن أصدقائه أسوأ من الحثالة.', who: 'كاكاشي هاتاكي', anime: 'ناروتو' },
+    { t: 'سأصبح ملك القراصنة!', who: 'مونكي دي لوفي', anime: 'ون بيس' },
+    { t: 'أريد أن أعيش!', who: 'نيكو روبين', anime: 'ون بيس' },
+    { t: 'يموت الإنسان عندما يُنسى.', who: 'د. هيلولوك', anime: 'ون بيس' },
+    { t: 'لن أتراجع عن كلامي أبداً، هذا هو طريقي كنينجا!', who: 'ناروتو أوزوماكي', anime: 'ناروتو' },
+    { t: 'إذا لم تقاتل، فلن تفوز أبداً.', who: 'إرين ييغر', anime: 'هجوم العمالقة' },
+    { t: 'تخلَّ عن أحلامك ومُت.', who: 'ليفاي أكرمان', anime: 'هجوم العمالقة' },
+    { t: 'القوة تأتي استجابةً لحاجة، وليست رغبة.', who: 'سون غوكو', anime: 'دراغون بول' },
+    { t: 'إذا متُّ هنا، فهذا يعني أنني رجل لم يصل إلا إلى هنا.', who: 'رورونوا زورو', anime: 'ون بيس' },
+    { t: 'أنا الأقوى.', who: 'غوجو ساتورو', anime: 'جوجوتسو كايسن' },
+    { t: 'أريد موتاً لائقاً.', who: 'يوجي إيتادوري', anime: 'جوجوتسو كايسن' },
+    { t: 'أنا مجرد رجل يهوى أن يكون بطلاً.', who: 'سايتاما', anime: 'ون بنش مان' },
 ];
 
 // سؤال واحد من المسابقة المستمرة — بعد كل سؤال (صح أو انتهى الوقت) بيجي سؤال جديد لحد .مسابقة ايقاف
@@ -1612,7 +1808,7 @@ async function advanceQuizRound(sock, from, msg) {
 }
 
 // Returns true when the guess was correct (round ended with a winner).
-async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
+async function checkGameGuess(sock, from, msg, sender, senderN, rawText, sessionChatId) {
     const game = activeGames.get(from);
     if (!game) return false;
     const guess = normalizeAnswer(rawText);
@@ -1625,13 +1821,15 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         let ok = false;
         if (guess.length === 1 && letterMap[guess] !== undefined) ok = letterMap[guess] === q.correctIdx;
-        else ok = guess === normalizeAnswer(q.answer);
+        else ok = fuzzyMatch(guess, [q.answer]);
         if (!ok) return false;
         game.advancing = true;
         game.scores[sender] = (game.scores[sender] || 0) + 1;
+        const bank = awardGamePoints(sessionChatId, sender, 5);
+        await react(sock, msg, '✅');
         try {
             await sock.sendMessage(from, {
-                text: `✅ صح يا @${senderN}! (+1 نقطة — مجموعك: ${game.scores[sender]})\nالإجابة: *${q.answer}*`,
+                text: `✅ صح يا @${senderN}! (+1 نقطة — مجموعك: ${game.scores[sender]})\n💰 +5 نقاط بنك — رصيدك: ${bank} نقطة\nالإجابة: *${q.answer}*`,
                 mentions: [sender]
             });
         } catch {}
@@ -1639,28 +1837,36 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
         return true;
     }
     let correct = false;
-    if (game.type === 'guess') {
-        correct = game.accepted.includes(guess);
+    if (game.type === 'guess' || game.type === 'anime') {
+        correct = fuzzyMatch(guess, game.accepted);
         // الإجابة بالعربي: ترجم التخمين للإنجليزي وقارنه (مثلاً "لولوش" = Lelouch).
         // لو الترجمة ما اشتغلت، الإجابة العربية الجاهزة من بداية اللعبة بتغطيها.
         if (!correct && /[\u0600-\u06FF]/.test(rawText)) {
             try {
                 const guessEn = normalizeAnswer(await translateToEn(rawText));
                 if (guessEn) {
-                    correct = game.accepted.includes(guessEn);
+                    correct = fuzzyMatch(guessEn, game.accepted);
                     if (!correct) {
                         const fw = guessEn.split(' ')[0];
-                        if (fw && fw.length >= 3) correct = game.accepted.includes(fw);
+                        if (fw && fw.length >= 3) correct = fuzzyMatch(fw, game.accepted);
                     }
                 }
             } catch {}
         }
+        // قريب شديد من الإجابة؟ نبهه مرة واحدة في الجولة (مسخرة خفيفة)
+        if (!correct && !game.nearMissSent && guess.length >= 4) {
+            const d = closestDistance(guess, game.accepted);
+            if (d >= 1 && d <= 2) {
+                game.nearMissSent = true;
+                await sendText(sock, from, '🔥 قريب شديد من الإجابة! حاول تاني 😂', msg);
+            }
+        }
     } else if (game.type === 'quiz') {
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         if (guess.length === 1 && letterMap[guess] !== undefined) correct = letterMap[guess] === game.correctIdx;
-        else correct = guess === normalizeAnswer(game.answer);
+        else correct = fuzzyMatch(guess, [game.answer]);
     } else if (game.type === 'riddle') {
-        correct = game.accepted.includes(guess);
+        correct = fuzzyMatch(guess, game.accepted);
     } else if (game.type === 'number') {
         const n = parseInt(guess.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10);
         if (isNaN(n)) return false;
@@ -1676,31 +1882,44 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
         if (game.advancing) return true;
         game.advancing = true;
         if (game.timer) { clearTimeout(game.timer); game.timer = null; }
+        const bank = awardGamePoints(sessionChatId, sender, 10);
+        await react(sock, msg, '✅');
         await sock.sendMessage(from, {
-            text: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالإجابة: *${game.answer}*\n\n🔜 السؤال الجاي...`,
+            text: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالإجابة: *${game.answer}*\n💰 +10 نقاط — رصيدك في البنك: ${bank} نقطة\n\n🔜 السؤال الجاي...`,
             mentions: [sender]
         });
         await askQuizQuestion(sock, from, msg);
         return true;
     }
-    endGame(from);
-    if (game.type === 'guess') {
+    // التخمين مستمر: بعد كل إجابة صحيحة جولة جديدة، لحد .تخمين ايقاف
+    if (game.type === 'guess' || game.type === 'anime') {
+        if (game.advancing) return true;
+        game.advancing = true;
+        if (game.timer) { clearTimeout(game.timer); game.timer = null; }
+        const pts = game.type === 'anime' ? 15 : game.mode === 'hard' ? 20 : game.mode === 'eyes' ? 15 : 10;
+        const bank = awardGamePoints(sessionChatId, sender, pts);
+        await react(sock, msg, '✅');
+        const parts = guessAnswerParts(game);
+        const lbl = game.type === 'anime' ? 'الأنمي' : 'الشخصية';
         try {
-            const parts = guessAnswerParts(game);
             await sock.sendMessage(from, {
                 image: game.fullBuf,
-                caption: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالشخصية: *${parts.name}*${parts.anime ? `\nمن أنمي: ${parts.anime}` : ''}`,
+                caption: `🎉 كفو يا @${senderN}! جاوبت صح ✅\n${lbl}: *${parts.name}*${parts.anime ? `\nمن أنمي: ${parts.anime}` : ''}\n💰 +${pts} نقاط — رصيدك في البنك: ${bank} نقطة\n\n🔜 الجولة الجاية...`,
                 mentions: [sender]
             });
         } catch {
-            await sendText(sock, from, `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالشخصية: *${guessAnswerParts(game).name}*`, msg);
+            await sendText(sock, from, `🎉 كفو يا @${senderN}! جاوبت صح ✅\n${lbl}: *${parts.name}*\n💰 +${pts} نقاط — رصيدك في البنك: ${bank} نقطة`, msg);
         }
-    } else {
-        await sock.sendMessage(from, {
-            text: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالإجابة: *${game.answer}*`,
-            mentions: [sender]
-        });
+        await askGuessRound(sock, from, msg);
+        return true;
     }
+    endGame(from);
+    const bank = awardGamePoints(sessionChatId, sender, 10);
+    await react(sock, msg, '✅');
+    await sock.sendMessage(from, {
+        text: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالإجابة: *${game.answer}*\n💰 +10 نقاط — رصيدك في البنك: ${bank} نقطة`,
+        mentions: [sender]
+    });
     return true;
 }
 
@@ -1733,7 +1952,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
     };
@@ -2516,7 +2735,12 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'meme') {
         try {
             const r = await axios.get('https://meme-api.com/gimme', AX);
-            const titleAr = await translateToAr(r.data.title || '');
+            let titleAr = await translateToAr(r.data.title || '');
+            // لو الترجمة ما طلعت عربي، استخدم عنوان عربي جاهز — الميم لازم يكون عربي
+            if (!/[\u0600-\u06FF]/.test(titleAr)) {
+                const MEME_AR = ['ميم يضحك', 'ضحك من القلب', 'ميم اليوم', 'دي حلوة', 'اضحك شوية', 'ميم نار'];
+                titleAr = MEME_AR[Math.floor(Math.random() * MEME_AR.length)];
+            }
             await sock.sendMessage(from, { image: { url: r.data.url }, caption: `😂 ${titleAr}\n${CONFIG.POWERED_BY}` }, { quoted: msg });
         } catch { await sendText(sock, from, '❌ فشل جلب الميم', msg); }
         return true;
@@ -2545,7 +2769,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         } catch { await sendText(sock, from, '❌ ما قدرت أنطق النص هسه، جرب تاني بعد شوية', msg); }
         return true;
     }
-    if (command === 'guess' || command === 'quiz' || command === 'riddle' || command === 'number' || command === 'quizround') {
+    if (command === 'guess' || command === 'animeguess' || command === 'quiz' || command === 'riddle' || command === 'number' || command === 'quizround') {
         const stopWords = ['stop', 'off', 'ايقاف', 'إيقاف', 'وقف'];
         if (stopWords.includes(q.toLowerCase()) || stopWords.includes(q)) {
             if (!activeGames.has(from)) { await sendText(sock, from, 'ℹ️ ما في لعبة شغالة هسه', msg); return true; }
@@ -2554,11 +2778,75 @@ async function handleCommands(sock, msg, sessionChatId) {
             await sendText(sock, from, '🛑 تم إيقاف اللعبة', msg);
             return true;
         }
-        if (command === 'guess') await startGuessGame(sock, from, msg, q === '2' ? 'eyes' : 'full');
+        if (command === 'guess') await startGuessGame(sock, from, msg, q === '2' ? 'eyes' : (q === '3' || q === 'صعب') ? 'hard' : 'full');
+        else if (command === 'animeguess') await startAnimeGuessGame(sock, from, msg);
         else if (command === 'quiz') await startQuizGame(sock, from, msg);
         else if (command === 'riddle') await startRiddleGame(sock, from, msg);
         else if (command === 'quizround') await startQuizRoundGame(sock, from, msg);
         else await startNumberGame(sock, from, msg);
+        return true;
+    }
+    // بحث عن أنمي — .انمي ناروتو (بالعربي أو الإنجليزي)
+    if (command === 'animesearch') {
+        if (!q) { await sendText(sock, from, '❌ مثال: .انمي ناروتو', msg); return true; }
+        try {
+            const qEn = await translateToEn(q);
+            const r = await axios.get(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(qEn)}&limit=1`, { ...AX, timeout: 15000 });
+            const a = r.data?.data?.[0];
+            if (!a) throw new Error('not found');
+            const title = a.title_english || a.title;
+            const titleAr = await translateToAr(title);
+            const synAr = await translateToAr((a.synopsis || '').slice(0, 400));
+            const statusAr = a.status === 'Finished Airing' ? 'مكتمل' : a.status === 'Currently Airing' ? 'مستمر' : (a.status || '؟');
+            const txt = `🎌 *${titleAr !== title ? `${titleAr} (${title})` : title}*\n\n📺 الحلقات: ${a.episodes ?? '؟'}\n⭐ التقييم: ${a.score ?? '؟'}\n📅 الحالة: ${statusAr}\n🎭 النوع: ${(a.genres || []).map(g => g.name).join('، ') || '؟'}\n\n📖 ${synAr || 'ما في وصف.'}`;
+            await sock.sendMessage(from, { image: { url: a.images?.jpg?.image_url }, caption: txt }, { quoted: msg });
+        } catch { await sendText(sock, from, '❌ ما لقيت الأنمي ده، جرب اسم تاني', msg); }
+        return true;
+    }
+    // بحث عن شخصية أنمي — .شخصية ناروتو (بالعربي أو الإنجليزي)
+    if (command === 'charsearch') {
+        if (!q) { await sendText(sock, from, '❌ مثال: .شخصية ناروتو', msg); return true; }
+        try {
+            const qEn = await translateToEn(q);
+            const r = await axios.get(`https://api.jikan.moe/v4/characters?q=${encodeURIComponent(qEn)}&limit=1`, { ...AX, timeout: 15000 });
+            const c = r.data?.data?.[0];
+            if (!c) throw new Error('not found');
+            const nameAr = await translateToAr(c.name);
+            const animeName = c.anime?.[0]?.anime?.title || '';
+            const animeAr = animeName ? await translateToAr(animeName) : '';
+            const txt = `🎌 *${nameAr !== c.name ? `${nameAr} (${c.name})` : c.name}*\n${animeName ? `\nمن أنمي: ${animeAr !== animeName ? `${animeAr} (${animeName})` : animeName}` : ''}${c.nicknames?.length ? `\n📛 ألقاب: ${c.nicknames.join('، ')}` : ''}`;
+            await sock.sendMessage(from, { image: { url: c.images?.jpg?.image_url }, caption: txt }, { quoted: msg });
+        } catch { await sendText(sock, from, '❌ ما لقيت الشخصية دي، جرب اسم تاني', msg); }
+        return true;
+    }
+    // اقتباس أنمي عشوائي بالعربي — .اقتباس_انمي
+    if (command === 'animequote') {
+        const qq = ANIME_QUOTES[Math.floor(Math.random() * ANIME_QUOTES.length)];
+        await sendText(sock, from, `💬 *اقتباس أنمي*\n\n"${qq.t}"\n\n— ${qq.who} (${qq.anime})`, msg);
+        return true;
+    }
+    // بنك النقاط — .بنك (رصيدك من إجابات الألعاب)
+    if (command === 'bank') {
+        const pts = getGamePoints(sessionChatId);
+        const e = pts[sender] || { points: 0 };
+        const { rank, total } = getGameRank(sessionChatId, sender);
+        await sendText(sock, from, `🏦 *بنك إيتاشي*\n\n💰 رصيدك: ${e.points} نقطة${rank ? `\n🏆 ترتيبك: #${rank} من ${total}` : ''}\n\n🎮 اجمع نقط أكتر بالعب: .تخمين، .تخمين_انمي، .مسابقة، .لغز، .رقم`, msg);
+        return true;
+    }
+    // الأكثر تفاعلاً — .المتصدرين (أعلى 10 رصيداً)
+    if (command === 'leaderboard') {
+        const pts = getGamePoints(sessionChatId);
+        const sorted = Object.entries(pts).sort((a, b) => b[1].points - a[1].points).slice(0, 10);
+        if (!sorted.length) { await sendText(sock, from, '🏆 لسه ما في نقط — العب .تخمين واجمع نقط!', msg); return true; }
+        const lines = sorted.map(([jid, e], i) => `${i + 1}. @${jid.split('@')[0]} — ${e.points} نقطة`);
+        await sock.sendMessage(from, { text: `🏆 *الأكثر تفاعلاً — المتصدرين*\n\n${lines.join('\n')}`, mentions: sorted.map(([jid]) => jid) });
+        return true;
+    }
+    // مسخرة خفيفة — .مسخرة (على المنشن أو على نفسك)
+    if (command === 'roast') {
+        const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0] || sender;
+        const line = ROAST_LINES[Math.floor(Math.random() * ROAST_LINES.length)];
+        await sock.sendMessage(from, { text: `${line}\n@${target.split('@')[0]}`, mentions: [target] });
         return true;
     }
     if (command === 'rps') {
@@ -2780,7 +3068,7 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── ANIME GAMES: while a round is active, plain messages are guesses (checked before the AI) ──
     if (!hasPrefix && !isFromMe && text && activeGames.has(from)) {
-        await checkGameGuess(sock, from, msg, sender, senderN, text);
+        await checkGameGuess(sock, from, msg, sender, senderN, text, sessionChatId);
         return true;
     }
 
