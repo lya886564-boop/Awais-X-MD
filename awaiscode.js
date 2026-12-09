@@ -23,7 +23,10 @@ try { Jimp = require('jimp').Jimp; } catch {}
 
 const yt = require('./lib/youtube');
 const { toAudio, toSticker } = require('./lib/converter');
-const { buildSoundSticker, sendSoundSticker } = require('./lib/sound-sticker');
+const { buildSoundSticker, audioBufferToOpus, sendSoundSticker } = require('./lib/sound-sticker');
+
+// صوت محفوظ مؤقتاً لستيكر صوتي: chatJid -> { ogg, seconds, timer } (ينتهي بعد 5 دقائق)
+const pendingStickerVoice = new Map();
 
 // Per session settings store.
 // Every WhatsApp number has its OWN settings file: sessions/<id>/settings.json (so one user can never change
@@ -2228,47 +2231,79 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'tomp3') {
         await sendText(sock, from, '🎵 ردّ على فيديو بالأمر .tomp3 لاستخراج الصوت.', msg); return true;
     }
-    // جلب وسائط الستيكر: الفيديو/الصورة المرسلة مع الأمر، أو المردود عليها
+    // جلب وسائط الستيكر: الفيديو/الصورة/الصوت المرسلة مع الأمر، أو المردود عليها
     async function getStickerMedia(sock, from, msg) {
-        const ownType = msg.message?.videoMessage ? 'videoMessage' : msg.message?.imageMessage ? 'imageMessage' : null;
+        const ownType = msg.message?.videoMessage ? 'videoMessage'
+            : msg.message?.imageMessage ? 'imageMessage'
+            : msg.message?.audioMessage ? 'audioMessage' : null;
         const context = msg.message?.extendedTextMessage?.contextInfo
             || msg.message?.imageMessage?.contextInfo
-            || msg.message?.videoMessage?.contextInfo;
+            || msg.message?.videoMessage?.contextInfo
+            || msg.message?.audioMessage?.contextInfo;
         const quoted = context?.quotedMessage;
         const quotedMedia = quoted?.viewOnceMessage?.message || quoted?.viewOnceMessageV2?.message || quoted;
         const qType = quotedMedia ? Object.keys(quotedMedia)[0] : null;
         const dlOpts = { logger: require('pino')({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage };
+        const kindOf = t => t === 'videoMessage' ? 'video' : t === 'imageMessage' ? 'image' : t === 'audioMessage' ? 'audio' : null;
         if (ownType) {
             const buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(msg, 'buffer', {}, dlOpts).catch(() => null);
-            return { buffer, isVideo: ownType === 'videoMessage' };
+            return { buffer, kind: kindOf(ownType) };
         }
-        if (qType === 'videoMessage' || qType === 'imageMessage') {
+        if (qType === 'videoMessage' || qType === 'imageMessage' || qType === 'audioMessage') {
             const buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(
                 { message: quotedMedia, key: { remoteJid: from, id: context.stanzaId || msg.key.id } },
                 'buffer', {}, dlOpts).catch(() => null);
-            return { buffer, isVideo: qType === 'videoMessage' };
+            return { buffer, kind: kindOf(qType) };
         }
-        return { buffer: null, isVideo: false };
+        return { buffer: null, kind: null };
     }
     if (command === 'soundsticker') {
-        // ستيكر صوتي: فيديو + صوته الأصلي (ميزة واتساب الجديدة) — المستلم بضغط على أيقونة الصوت عشان يسمعه.
+        // ستيكر صوتي: صوت الفيديو الأصلي، أو صوتك أنت (رسالة صوتية) مع صورة/فيديو.
+        // الخطوة 1: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك،
+        // الخطوة 2: ردّ على صورة أو فيديو بنفس الأمر عشان يتركب الستيكر بصوتك.
         try {
-            const { buffer, isVideo } = await getStickerMedia(sock, from, msg);
-            if (!buffer || !isVideo) {
-                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو الأصلي.', msg);
+            const media = await getStickerMedia(sock, from, msg);
+            if (!media.buffer || !media.kind) {
+                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو.\nأو: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك، وبعدها ردّ على صورة/فيديو بنفس الأمر.', msg);
                 return true;
             }
-            if (buffer.length > 32 * 1024 * 1024) {
+            if (media.kind === 'audio') {
+                await react(sock, msg, '🎙️');
+                const opus = await audioBufferToOpus(media.buffer);
+                if (!opus) {
+                    await sendText(sock, from, '❌ ما قدرت أحوّل الصوت ده، جرّب رسالة صوتية تانية.', msg);
+                    return true;
+                }
+                const old = pendingStickerVoice.get(from);
+                if (old?.timer) clearTimeout(old.timer);
+                const timer = setTimeout(() => pendingStickerVoice.delete(from), 5 * 60 * 1000);
+                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, timer });
+                await sendText(sock, from, '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
+                return true;
+            }
+            if (media.buffer.length > 32 * 1024 * 1024) {
                 await sendText(sock, from, '❌ الفيديو كبير جداً (الحد 32 ميجا)، جرّب مقطع أقصر.', msg);
                 return true;
             }
             await react(sock, msg, '🔊');
-            const media = await buildSoundSticker(buffer);
-            if (!media) {
-                await sendText(sock, from, '❌ الفيديو ده ما فيه صوت — الستيكر الصوتي محتاج فيديو فيه صوت.\nجرّب .ستيكر_فيديو للستيكر المتحرك الصامت.', msg);
+            const pending = pendingStickerVoice.get(from);
+            let built;
+            if (pending) {
+                if (pending.timer) clearTimeout(pending.timer);
+                pendingStickerVoice.delete(from);
+                built = await buildSoundSticker(media.buffer, { externalAudio: { ogg: pending.ogg, seconds: pending.seconds }, isVideo: media.kind === 'video' });
+            } else {
+                if (media.kind !== 'video') {
+                    await sendText(sock, from, '🔊 الصورة محتاجة صوت: أول ردّ على رسالة صوتية بالأمر .ستيكر_صوت عشان تحفظ صوتك، وبعدها ردّ على الصورة بنفس الأمر.', msg);
+                    return true;
+                }
+                built = await buildSoundSticker(media.buffer, { isVideo: true });
+            }
+            if (!built) {
+                await sendText(sock, from, '❌ الفيديو ده ما فيه صوت — جرّب فيديو فيه صوت، أو احفظ صوتك أول (ردّ على رسالة صوتية بالأمر .ستيكر_صوت).', msg);
                 return true;
             }
-            await sendSoundSticker(sock, from, media, msg);
+            await sendSoundSticker(sock, from, built, msg);
             await sendText(sock, from, '🔊 تم إرسال الستيكر الصوتي! (اضغط على أيقونة الصوت في الستيكر عشان تسمعه)', msg);
         } catch (e) {
             console.log('Sound sticker error:', e.message);
@@ -2279,19 +2314,19 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'sticker' || command === 's' || command === 'vsticker') {
         // ستيكر من صورة (ثابت) أو من فيديو (متحرك، زي ميزة واتساب) — بدون صوت.
         try {
-            const { buffer, isVideo } = await getStickerMedia(sock, from, msg);
-            if (!buffer) {
+            const media = await getStickerMedia(sock, from, msg);
+            if (!media.buffer || media.kind === 'audio') {
                 await sendText(sock, from, command === 'vsticker'
                     ? '🎬 ردّ على فيديو بالأمر .ستيكر_فيديو لصنع ستيكر فيديو متحرك.'
                     : '🎨 ردّ على صورة/فيديو بالأمر .sticker لصنع ملصق.', msg);
                 return true;
             }
-            if (buffer.length > 32 * 1024 * 1024) {
+            if (media.buffer.length > 32 * 1024 * 1024) {
                 await sendText(sock, from, '❌ الفيديو كبير جداً (الحد 32 ميجا)، جرّب مقطع أقصر.', msg);
                 return true;
             }
             await react(sock, msg, '🎨');
-            const webp = await toSticker(buffer, isVideo);
+            const webp = await toSticker(media.buffer, media.kind === 'video');
             await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
         } catch (e) {
             console.log('Sticker error:', e.message);
