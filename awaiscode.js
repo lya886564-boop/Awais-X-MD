@@ -195,7 +195,7 @@ const MENU_SECTIONS = [
     ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
-    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
+    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
@@ -686,7 +686,12 @@ function fmtTimeCAT(iso) {
 function dayCAT(iso) {
     try { return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Khartoum' }); } catch { return ''; }
 }
-function fmtMatch(ev, leagueName) {
+function dateStrCAT(iso) {
+    try { return new Date(iso).toLocaleDateString('ar-EG', { timeZone: 'Africa/Khartoum', weekday: 'long', day: 'numeric', month: 'long' }); } catch { return ''; }
+}
+// سطر واحد مرتب لمباراة (بدون اسم الدوري — الدوري بيكون عنوان المجموعة).
+// جارية: 🔴 65'  ليفربول 2 - 0 تشيلسي | قادمة: ⏰ 21:00  أرسنال × تشيلسي | انتهت: ✅ مان سيتي 3 - 1 نيوكاسل
+function fmtMatch(ev) {
     const comp = (ev.competitions && ev.competitions[0]) || {};
     const home = (comp.competitors || []).find(c => c.homeAway === 'home');
     const away = (comp.competitors || []).find(c => c.homeAway === 'away');
@@ -695,10 +700,9 @@ function fmtMatch(ev, leagueName) {
     const an = arTeam(away.team?.displayName, away.team?.shortDisplayName);
     const st = ev.status?.type?.state;
     const clock = ev.status?.displayClock || ev.status?.type?.shortDetail || '';
-    const lg = leagueName ? ' — ' + leagueName : '';
-    if (st === 'in') return `🔴 *${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}* (${clock})${lg}`;
-    if (st === 'post') return `✅ ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an} (انتهت)${lg}`;
-    return `⏰ ${fmtTimeCAT(ev.date)} — ${hn} × ${an}${lg}`;
+    if (st === 'in') return `🔴 ${clock}  ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
+    if (st === 'post') return `✅ ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
+    return `⏰ ${fmtTimeCAT(ev.date)}  ${hn} × ${an}`;
 }
 async function espnScoreboard(leagueCode) {
     try {
@@ -716,37 +720,52 @@ async function handleMatches(sock, from, msg, q) {
         }
         const data = await espnScoreboard(lg[0]);
         if (!data || !(data.events || []).length) { await sendText(sock, from, '❌ ما لقيت مباريات للدوري ده هسه، جرب تاني بعد شوية', msg); return; }
+        const order = { in: 0, pre: 1, post: 2 };
+        const evs = (data.events || []).slice().sort((a, b) => ((order[a.status?.type?.state] ?? 1) - (order[b.status?.type?.state] ?? 1)) || (new Date(a.date) - new Date(b.date)));
         const lines = [];
-        for (const ev of data.events.slice(0, 10)) {
-            const s = fmtMatch(ev, null);
+        for (const ev of evs.slice(0, 10)) {
+            const s = fmtMatch(ev);
             if (s) lines.push(s);
         }
-        await sendText(sock, from, `⚽ *${lg[1]}*\n\n${lines.join('\n')}`, msg);
+        const d = dateStrCAT(evs[0]?.date || new Date().toISOString());
+        await sendText(sock, from, `⚽ *${lg[1]} — ${d}*\n\n${lines.join('\n')}`, msg);
         return;
     }
-    // مباريات اليوم من الدوريات الكبيرة
+    // مباريات اليوم من الدوريات الكبيرة — مرتبة: قسم (جارية/اليوم/القادمة) ← دوري ← مباراة
     const codes = [['eng.1', 'الإنجليزي'], ['esp.1', 'الإسباني'], ['ita.1', 'الإيطالي'], ['ger.1', 'الألماني'], ['fra.1', 'الفرنسي'], ['uefa.champions', 'الأبطال'], ['ned.1', 'الهولندي']];
     const results = await Promise.allSettled(codes.map(([c]) => espnScoreboard(c)));
     const today = dayCAT(new Date().toISOString());
-    const live = [], todays = [], upcoming = [];
+    const sections = { live: new Map(), today: new Map(), upcoming: new Map() };
+    const pushTo = (map, lgName, s) => { if (!map.has(lgName)) map.set(lgName, []); map.get(lgName).push(s); };
     results.forEach((r, i) => {
         if (r.status !== 'fulfilled' || !r.value) return;
         const lgName = codes[i][1];
         for (const ev of r.value.events || []) {
             const st = ev.status?.type?.state;
-            const s = fmtMatch(ev, lgName);
+            const s = fmtMatch(ev);
             if (!s) continue;
-            if (st === 'in') live.push(s);
-            else if (dayCAT(ev.date) === today) todays.push(s);
-            else if (st === 'pre') upcoming.push(s);
+            if (st === 'in') pushTo(sections.live, lgName, s);
+            else if (dayCAT(ev.date) === today) pushTo(sections.today, lgName, s);
+            else if (st === 'pre') pushTo(sections.upcoming, lgName, s);
         }
     });
-    let out = '⚽ *مباريات اليوم*\n';
-    if (live.length) out += `\n🔴 *جارية الآن:*\n${live.join('\n')}\n`;
-    if (todays.length) out += `\n📅 *اليوم:*\n${todays.slice(0, 10).join('\n')}\n`;
-    if (!live.length && !todays.length) {
-        if (upcoming.length) out += `\n⏭️ *القادمة:*\n${upcoming.slice(0, 8).join('\n')}\n`;
-        else out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
+    const renderSection = (title, map, limit) => {
+        if (!map.size) return '';
+        let t = `\n${title}\n`;
+        let n = 0;
+        for (const [lgName, lines] of map) {
+            if (n >= limit) break;
+            t += `*${lgName}*\n`;
+            for (const s of lines) { if (n >= limit) break; t += s + '\n'; n++; }
+        }
+        return t;
+    };
+    let out = `⚽ *مباريات اليوم — ${dateStrCAT(new Date().toISOString())}*`;
+    out += renderSection('\n🔴 *جارية الآن*', sections.live, 10);
+    out += renderSection('\n📅 *اليوم*', sections.today, 10);
+    if (!sections.live.size && !sections.today.size) {
+        out += renderSection('\n⏭️ *القادمة*', sections.upcoming, 8);
+        if (!sections.upcoming.size) out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
     }
     out += `\n\nلدوري معين: .مباريات انجليزي\nللترتيب: .ترتيب_الدوري انجليزي`;
     await sendText(sock, from, out, msg);
@@ -766,12 +785,158 @@ async function handleStandings(sock, from, msg, q) {
             const stats = {};
             for (const s of e.stats || []) stats[s.name] = s.displayValue;
             const name = arTeam(e.team?.displayName, e.team?.shortDisplayName);
-            return `${i + 1}. ${name} — ${stats.points || 0} نقطة (${stats.gamesPlayed || 0} مباراة)`;
+            const wdl = (stats.wins !== undefined && stats.ties !== undefined && stats.losses !== undefined)
+                ? ` • ف${stats.wins} ت${stats.ties} خ${stats.losses}` : '';
+            return `${i + 1}. ${name} — ${stats.points || 0} نقطة${wdl} (${stats.gamesPlayed || 0} مباراة)`;
         });
         await sendText(sock, from, `🏆 *ترتيب ${lg[1]}*\n\n${lines.join('\n')}`, msg);
     } catch {
         await sendText(sock, from, '❌ ما قدرت أجيب الترتيب هسه، جرب تاني بعد شوية', msg);
     }
+}
+
+// ── تنظيف الرام (.تنظيف_الرام) — للمالك بس ──
+// مستويان:
+//  - soft (العادي): بيمسح الرسائل القديمة من كاش منع الحذف/التعديل (أكبر مستهلك
+//    للرام: لحد 1000 رسالة لكل جلسة، وبعضها فيه وسائط) ويخلي أحدث 200 رسالة بس،
+//    ويمسح الأصوات المنتهية (>5 دقائق) والألعاب البايظة (>10 دقائق).
+//  - hard (الحالة الصعبة): فوق ده بيمسح الكاش كله + كل الألعاب النشطة + كل
+//    الأصوات المحفوظة. الإعدادات والنقاط ما بتتمسح أبداً (محفوظة في ملفات).
+// التنظيف الدوري: كل 60 ثانية بيتفحص الرام؛ لو وصلت حد RAM_SOFT_MB (افتراضي
+// 200 من 256MB) بينظف soft، ولو وصلت RAM_HARD_MB (افتراضي 230) بينظف hard.
+// لو نود شغال بـ --expose-gc بيفرض جمع القمامة عشان رقم الذاكرة بعد التنظيف يكون حقيقي.
+const RAM_SOFT_MB = Number(process.env.RAM_SOFT_MB || 200);
+const RAM_HARD_MB = Number(process.env.RAM_HARD_MB || 230);
+const RAM_CACHE_KEEP = 200;
+function fmtMB(b) { return (b / 1048576).toFixed(1); }
+function cleanRamCaches(level) {
+    let droppedMsgs = 0, droppedGames = 0, droppedVoices = 0;
+    const now = Date.now();
+    for (const m of sessionCaches.values()) {
+        if (level === 'hard') { droppedMsgs += m.size; m.clear(); }
+        else if (m.size > RAM_CACHE_KEEP) {
+            const drop = m.size - RAM_CACHE_KEEP;
+            for (const key of [...m.keys()].slice(0, drop)) m.delete(key);
+            droppedMsgs += drop;
+        }
+    }
+    msgCache.clear();
+    for (const [k, v] of pendingStickerVoice) {
+        if (level === 'hard' || (v && v.savedAt && now - v.savedAt > 5 * 60 * 1000)) { pendingStickerVoice.delete(k); droppedVoices++; }
+    }
+    for (const [k, g] of activeGames) {
+        if (level === 'hard' || (g && g.startedAt && now - g.startedAt > 10 * 60 * 1000)) {
+            try { if (g.timer) clearTimeout(g.timer); } catch {}
+            activeGames.delete(k); droppedGames++;
+        }
+    }
+    if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
+    return { droppedMsgs, droppedGames, droppedVoices };
+}
+function autoCleanRam() {
+    const rssMB = process.memoryUsage().rss / 1048576;
+    if (rssMB < RAM_SOFT_MB) return;
+    const level = rssMB >= RAM_HARD_MB ? 'hard' : 'soft';
+    const before = process.memoryUsage();
+    const r = cleanRamCaches(level);
+    const after = process.memoryUsage();
+    console.log(`[RAM-AUTO] ${level} clean at RSS ${fmtMB(before.rss)}MB: dropped ${r.droppedMsgs} msgs, ${r.droppedGames} games, ${r.droppedVoices} voices → RSS ${fmtMB(after.rss)}MB, heap ${fmtMB(after.heapUsed)}MB`);
+    if (after.rss / 1048576 >= RAM_HARD_MB) console.log(`[RAM-AUTO] WARNING: RSS still >= ${RAM_HARD_MB}MB after hard clean — restart may be needed`);
+}
+// المراقبة الدورية: مرة واحدة لكل عملية، كل 60 ثانية (unref عشان ما تمنع إيقاف العملية).
+if (!global.__awaisRamWatch) {
+    global.__awaisRamWatch = setInterval(() => { try { autoCleanRam(); } catch {} }, 60 * 1000);
+    if (global.__awaisRamWatch.unref) global.__awaisRamWatch.unref();
+}
+async function handleCleanRam(sock, from, msg, isFromMe) {
+    if (!isFromMe) { await sendText(sock, from, '🔒 الأمر ده للمالك بس', msg); return; }
+    const before = process.memoryUsage();
+    const r = cleanRamCaches('soft');
+    const after = process.memoryUsage();
+    const freed = (before.heapUsed - after.heapUsed) / 1048576;
+    let out = `🧹 *تنظيف الرام*\n\n`;
+    out += `🗑️ رسائل قديمة اتمسحت: ${r.droppedMsgs} (خليت أحدث ${RAM_CACHE_KEEP} لكل جلسة)\n`;
+    out += `🎮 ألعاب بايظة اتمسحت: ${r.droppedGames} • 🎙️ أصوات منتهية: ${r.droppedVoices}\n`;
+    out += `🎮 ألعاب نشطة: ${activeGames.size} (ما اتمسحت) • 🎙️ أصوات محفوظة: ${pendingStickerVoice.size}\n\n`;
+    out += `💾 قبل: ${fmtMB(before.heapUsed)} MB (إجمالي الرام: ${fmtMB(before.rss)} MB)\n`;
+    out += `💾 بعد: ${fmtMB(after.heapUsed)} MB (إجمالي الرام: ${fmtMB(after.rss)} MB)\n`;
+    if (freed > 0.5) out += `✅ اتوفرت ${freed.toFixed(1)} MB من الذاكرة\n`;
+    else out += `✅ الكاش اتنضف — الذاكرة هتتحرر تلقائياً لما يحتاجها النظام\n`;
+    out += `\n⚙️ التنظيف التلقائي شغال: بينظف لما الرام توصل ${RAM_SOFT_MB}MB، وتنظيف قوي عند ${RAM_HARD_MB}MB`;
+    await sendText(sock, from, out, msg);
+}
+
+// ── إحصائيات البوت (.إحصائيات) ──
+const BOT_STATS = { startedAt: Date.now(), messages: 0, commands: 0 };
+async function handleStats(sock, from, msg, sessionChatId) {
+    const mem = process.memoryUsage();
+    const settings = getSessionSettings(sessionChatId);
+    const activeGroups = Array.isArray(settings.activeGroups) ? settings.activeGroups.length : 0;
+    let cachedMsgs = 0;
+    for (const m of sessionCaches.values()) cachedMsgs += m.size;
+    let pendRem = 0;
+    for (const l of reminders.values()) pendRem += l.length;
+    const out = `📊 *إحصائيات البوت*\n\n⏱️ مدة التشغيل: ${menuRuntime()}\n💾 الرام: ${fmtMB(mem.rss)} MB / 256 MB (Heap: ${fmtMB(mem.heapUsed)} MB)\n💬 رسائل مستلمة: ${BOT_STATS.messages}\n⌨️ أوامر: ${BOT_STATS.commands}\n👥 مجموعات مفعلة: ${activeGroups}\n🎮 ألعاب نشطة: ${activeGames.size}\n🗂️ رسائل محفوظة (منع الحذف): ${cachedMsgs}\n⏰ تذكيرات معلقة: ${pendRem}\n🧹 التنظيف التلقائي: عند ${RAM_SOFT_MB}MB (قوي عند ${RAM_HARD_MB}MB)`;
+    await sendText(sock, from, out, msg);
+}
+
+// ── التذكير (.تذكير) ──
+// .تذكير 10د اشرب موية | .تذكير 1ساعة الاجتماع | .تذكير 30ث اختبار
+// .تذكير (بدون شي) يعرض المعلقة؛ .تذكير إلغاء يلغي كل التذكيرات في المحادثة.
+// أقصى مدة 24 ساعة، وأقصى 10 تذكيرات معلقة لكل محادثة. التذكيرات في الذاكرة
+// بس — بتضيع لو البوت اتعاد تشغيله.
+const reminders = new Map(); // chatJid -> [{ timer, text, at }]
+function parseRemindTime(s) {
+    const m = String(s || '').trim().match(/^(\d+(?:\.\d+)?)\s*(ث|ثانية|ثواني|د|دقيقة|دقائق|س|ساعة|ساعات)?$/);
+    if (!m) return null;
+    const n = parseFloat(m[1]);
+    const u = m[2] || 'د';
+    const mult = u.startsWith('ث') ? 1000 : u.startsWith('د') ? 60000 : 3600000;
+    return Math.round(n * mult);
+}
+// مدة بالعربي مع الجمع الصحيح (3-10: ثواني/دقائق/ساعات، غيرها: ثانية/دقيقة/ساعة)
+function fmtDurationAr(ms) {
+    if (ms < 60000) { const s = Math.round(ms / 1000); return (s >= 3 && s <= 10) ? `${s} ثواني` : `${s} ثانية`; }
+    const mins = ms / 60000;
+    if (mins < 60) { const m = Math.round(mins); return (m >= 3 && m <= 10) ? `${m} دقائق` : `${m} دقيقة`; }
+    const h = Math.round((mins / 60) * 10) / 10;
+    return (h >= 3 && h <= 10) ? `${h} ساعات` : `${h} ساعة`;
+}
+async function handleRemind(sock, from, msg, q) {
+    const args = (q || '').trim().split(/\s+/).filter(Boolean);
+    const list = reminders.get(from) || [];
+    if (!args.length) {
+        if (!list.length) {
+            await sendText(sock, from, '⏰ *تذكير*\n\nما في تذكيرات معلقة هسه.\n*الاستعمال:* .تذكير 10د اشرب موية\nالوحدات: ث (ثواني)، د (دقائق)، س (ساعات) — أقصى مدة 24 ساعة\nملحوظة: التذكيرات بتضيع لو البوت اتعاد تشغيله', msg);
+            return;
+        }
+        const lines = list.map((r, i) => `${i + 1}. بعد ${Math.max(1, Math.round((r.at - Date.now()) / 60000))} دقيقة — ${r.text}`);
+        await sendText(sock, from, `⏰ *تذكيرات معلقة*\n\n${lines.join('\n')}\n\nللإلغاء: .تذكير إلغاء`, msg);
+        return;
+    }
+    if (args[0] === 'الغاء' || args[0] === 'إلغاء') {
+        for (const r of list) { try { clearTimeout(r.timer); } catch {} }
+        reminders.delete(from);
+        await sendText(sock, from, '✅ اتلغت كل التذكيرات في المحادثة دي', msg);
+        return;
+    }
+    const ms = parseRemindTime(args[0]);
+    const text = args.slice(1).join(' ').trim();
+    if (!ms || ms < 5000 || ms > 24 * 3600 * 1000 || !text) {
+        await sendText(sock, from, '❌ صيغة غلط.\n*مثال:* .تذكير 10د اشرب موية\nالوحدات: ث، د، س — أقصى مدة 24 ساعة', msg);
+        return;
+    }
+    if (list.length >= 10) { await sendText(sock, from, '❌ عندك 10 تذكيرات معلقة — الغيها أول (.تذكير إلغاء)', msg); return; }
+    const when = fmtDurationAr(ms);
+    const timer = setTimeout(async () => {
+        const l = reminders.get(from) || [];
+        const idx = l.findIndex(r => r.timer === timer);
+        if (idx >= 0) l.splice(idx, 1);
+        try { await sock.sendMessage(from, { text: `⏰ *تذكير!*\n\n${text}` }); } catch {}
+    }, ms);
+    list.push({ timer, text, at: Date.now() + ms });
+    reminders.set(from, list);
+    await sendText(sock, from, `✅ تمام، حأذكرك بعد ${when}: ${text}`, msg);
 }
 
 // ── ISLAMIC ───────────────────────────────────────
@@ -1692,7 +1857,7 @@ async function startGuessGame(sock, from, msg, mode) {
         return;
     }
     await react(sock, msg, mode === 'eyes' ? '👀' : mode === 'hard' ? '😈' : '🎌');
-    activeGames.set(from, { type: 'guess', kind: 'char', mode, answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false });
+    activeGames.set(from, { type: 'guess', kind: 'char', mode, answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false, startedAt: Date.now() });
     await askGuessRound(sock, from, msg);
 }
 
@@ -1703,7 +1868,7 @@ async function startAnimeGuessGame(sock, from, msg) {
         return;
     }
     await react(sock, msg, '🎌');
-    activeGames.set(from, { type: 'anime', kind: 'anime', mode: 'full', answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false });
+    activeGames.set(from, { type: 'anime', kind: 'anime', mode: 'full', answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false, startedAt: Date.now() });
     await askGuessRound(sock, from, msg);
 }
 
@@ -1931,7 +2096,7 @@ async function startQuizGame(sock, from, msg) {
         return;
     }
     await react(sock, msg, '🎌');
-    activeGames.set(from, { type: 'quiz', answer: '', correctIdx: -1, timer: null, advancing: false });
+    activeGames.set(from, { type: 'quiz', answer: '', correctIdx: -1, timer: null, advancing: false, startedAt: Date.now() });
     await askQuizQuestion(sock, from, msg);
 }
 
@@ -1960,7 +2125,7 @@ async function startRiddleGame(sock, from, msg) {
     await react(sock, msg, '🧩');
     const item = RIDDLES[Math.floor(Math.random() * RIDDLES.length)];
     const accepted = item.a.map(normalizeAnswer);
-    const game = { type: 'riddle', answer: item.a[0], accepted, timer: null };
+    const game = { type: 'riddle', answer: item.a[0], accepted, timer: null, startedAt: Date.now() };
     game.timer = setTimeout(async () => {
         if (!activeGames.has(from)) return;
         activeGames.delete(from);
@@ -1979,7 +2144,7 @@ async function startNumberGame(sock, from, msg) {
     }
     await react(sock, msg, '🎲');
     const target = 1 + Math.floor(Math.random() * 100);
-    const game = { type: 'number', answer: String(target), target, timer: null };
+    const game = { type: 'number', answer: String(target), target, timer: null, startedAt: Date.now() };
     game.timer = setTimeout(async () => {
         if (!activeGames.has(from)) return;
         activeGames.delete(from);
@@ -2018,7 +2183,7 @@ async function startQuizRoundGame(sock, from, msg) {
             }
             questions.push({ question: translated[0], options, correctIdx: options.indexOf(translated[1]), answer: translated[1] });
         }
-        const game = { type: 'quizround', questions, idx: -1, scores: {}, timer: null, advancing: false };
+        const game = { type: 'quizround', questions, idx: -1, scores: {}, timer: null, advancing: false, startedAt: Date.now() };
         activeGames.set(from, game);
         await advanceQuizRound(sock, from, msg);
     } catch (e) {
@@ -2178,6 +2343,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
 }
 
 async function handleCommands(sock, msg, sessionChatId) {
+    BOT_STATS.messages++;
     const from = msg.key.remoteJid;
     const isGroup = from.endsWith('@g.us');
     const isFromMe = msg.key.fromMe;
@@ -2201,7 +2367,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
         'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
-        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
+        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
@@ -2212,6 +2378,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     };
     command = ARABIC_COMMANDS[command] || command;
     const q = args.slice(1).join(' ').trim();
+    if (hasPrefix && command) BOT_STATS.commands++;
 
     // Auto react if enabled
     const settings = getSessionSettings(sessionChatId);
@@ -2389,6 +2556,9 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'phonelookup') { await handlePhoneLookup(sock, from, msg, q); return true; }
     if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
     if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
+    if (command === 'cleanram') { await handleCleanRam(sock, from, msg, isFromMe); return true; }
+    if (command === 'stats') { await handleStats(sock, from, msg, sessionChatId); return true; }
+    if (command === 'remind') { await handleRemind(sock, from, msg, q); return true; }
     if (command === 'ping') {
         const start = Date.now();
         await sendText(sock, from, `🏓 بونغ! ${Date.now() - start} مللي ثانية`, msg);
@@ -2877,7 +3047,7 @@ async function handleCommands(sock, msg, sessionChatId) {
                 const old = pendingStickerVoice.get(from);
                 if (old?.timer) clearTimeout(old.timer);
                 const timer = setTimeout(() => pendingStickerVoice.delete(from), 5 * 60 * 1000);
-                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, timer });
+                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, timer, savedAt: Date.now() });
                 await sendText(sock, from, startAt > 0 ? `🎙️ تمام، حفظت صوتك من الثانية ${startAt}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
                 return true;
             }
