@@ -195,7 +195,7 @@ const MENU_SECTIONS = [
     ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
-    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
+    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
@@ -864,6 +864,79 @@ async function handleCleanRam(sock, from, msg, isFromMe) {
     else out += `✅ الكاش اتنضف — الذاكرة هتتحرر تلقائياً لما يحتاجها النظام\n`;
     out += `\n⚙️ التنظيف التلقائي شغال: بينظف لما الرام توصل ${RAM_SOFT_MB}MB، وتنظيف قوي عند ${RAM_HARD_MB}MB`;
     await sendText(sock, from, out, msg);
+}
+
+// ── إحصائيات البوت (.إحصائيات) ──
+const BOT_STATS = { startedAt: Date.now(), messages: 0, commands: 0 };
+async function handleStats(sock, from, msg, sessionChatId) {
+    const mem = process.memoryUsage();
+    const settings = getSessionSettings(sessionChatId);
+    const activeGroups = Array.isArray(settings.activeGroups) ? settings.activeGroups.length : 0;
+    let cachedMsgs = 0;
+    for (const m of sessionCaches.values()) cachedMsgs += m.size;
+    let pendRem = 0;
+    for (const l of reminders.values()) pendRem += l.length;
+    const out = `📊 *إحصائيات البوت*\n\n⏱️ مدة التشغيل: ${menuRuntime()}\n💾 الرام: ${fmtMB(mem.rss)} MB / 256 MB (Heap: ${fmtMB(mem.heapUsed)} MB)\n💬 رسائل مستلمة: ${BOT_STATS.messages}\n⌨️ أوامر: ${BOT_STATS.commands}\n👥 مجموعات مفعلة: ${activeGroups}\n🎮 ألعاب نشطة: ${activeGames.size}\n🗂️ رسائل محفوظة (منع الحذف): ${cachedMsgs}\n⏰ تذكيرات معلقة: ${pendRem}\n🧹 التنظيف التلقائي: عند ${RAM_SOFT_MB}MB (قوي عند ${RAM_HARD_MB}MB)`;
+    await sendText(sock, from, out, msg);
+}
+
+// ── التذكير (.تذكير) ──
+// .تذكير 10د اشرب موية | .تذكير 1ساعة الاجتماع | .تذكير 30ث اختبار
+// .تذكير (بدون شي) يعرض المعلقة؛ .تذكير إلغاء يلغي كل التذكيرات في المحادثة.
+// أقصى مدة 24 ساعة، وأقصى 10 تذكيرات معلقة لكل محادثة. التذكيرات في الذاكرة
+// بس — بتضيع لو البوت اتعاد تشغيله.
+const reminders = new Map(); // chatJid -> [{ timer, text, at }]
+function parseRemindTime(s) {
+    const m = String(s || '').trim().match(/^(\d+(?:\.\d+)?)\s*(ث|ثانية|ثواني|د|دقيقة|دقائق|س|ساعة|ساعات)?$/);
+    if (!m) return null;
+    const n = parseFloat(m[1]);
+    const u = m[2] || 'د';
+    const mult = u.startsWith('ث') ? 1000 : u.startsWith('د') ? 60000 : 3600000;
+    return Math.round(n * mult);
+}
+// مدة بالعربي مع الجمع الصحيح (3-10: ثواني/دقائق/ساعات، غيرها: ثانية/دقيقة/ساعة)
+function fmtDurationAr(ms) {
+    if (ms < 60000) { const s = Math.round(ms / 1000); return (s >= 3 && s <= 10) ? `${s} ثواني` : `${s} ثانية`; }
+    const mins = ms / 60000;
+    if (mins < 60) { const m = Math.round(mins); return (m >= 3 && m <= 10) ? `${m} دقائق` : `${m} دقيقة`; }
+    const h = Math.round((mins / 60) * 10) / 10;
+    return (h >= 3 && h <= 10) ? `${h} ساعات` : `${h} ساعة`;
+}
+async function handleRemind(sock, from, msg, q) {
+    const args = (q || '').trim().split(/\s+/).filter(Boolean);
+    const list = reminders.get(from) || [];
+    if (!args.length) {
+        if (!list.length) {
+            await sendText(sock, from, '⏰ *تذكير*\n\nما في تذكيرات معلقة هسه.\n*الاستعمال:* .تذكير 10د اشرب موية\nالوحدات: ث (ثواني)، د (دقائق)، س (ساعات) — أقصى مدة 24 ساعة\nملحوظة: التذكيرات بتضيع لو البوت اتعاد تشغيله', msg);
+            return;
+        }
+        const lines = list.map((r, i) => `${i + 1}. بعد ${Math.max(1, Math.round((r.at - Date.now()) / 60000))} دقيقة — ${r.text}`);
+        await sendText(sock, from, `⏰ *تذكيرات معلقة*\n\n${lines.join('\n')}\n\nللإلغاء: .تذكير إلغاء`, msg);
+        return;
+    }
+    if (args[0] === 'الغاء' || args[0] === 'إلغاء') {
+        for (const r of list) { try { clearTimeout(r.timer); } catch {} }
+        reminders.delete(from);
+        await sendText(sock, from, '✅ اتلغت كل التذكيرات في المحادثة دي', msg);
+        return;
+    }
+    const ms = parseRemindTime(args[0]);
+    const text = args.slice(1).join(' ').trim();
+    if (!ms || ms < 5000 || ms > 24 * 3600 * 1000 || !text) {
+        await sendText(sock, from, '❌ صيغة غلط.\n*مثال:* .تذكير 10د اشرب موية\nالوحدات: ث، د، س — أقصى مدة 24 ساعة', msg);
+        return;
+    }
+    if (list.length >= 10) { await sendText(sock, from, '❌ عندك 10 تذكيرات معلقة — الغيها أول (.تذكير إلغاء)', msg); return; }
+    const when = fmtDurationAr(ms);
+    const timer = setTimeout(async () => {
+        const l = reminders.get(from) || [];
+        const idx = l.findIndex(r => r.timer === timer);
+        if (idx >= 0) l.splice(idx, 1);
+        try { await sock.sendMessage(from, { text: `⏰ *تذكير!*\n\n${text}` }); } catch {}
+    }, ms);
+    list.push({ timer, text, at: Date.now() + ms });
+    reminders.set(from, list);
+    await sendText(sock, from, `✅ تمام، حأذكرك بعد ${when}: ${text}`, msg);
 }
 
 // ── ISLAMIC ───────────────────────────────────────
@@ -2270,6 +2343,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
 }
 
 async function handleCommands(sock, msg, sessionChatId) {
+    BOT_STATS.messages++;
     const from = msg.key.remoteJid;
     const isGroup = from.endsWith('@g.us');
     const isFromMe = msg.key.fromMe;
@@ -2293,7 +2367,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
         'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
-        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
+        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
@@ -2304,6 +2378,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     };
     command = ARABIC_COMMANDS[command] || command;
     const q = args.slice(1).join(' ').trim();
+    if (hasPrefix && command) BOT_STATS.commands++;
 
     // Auto react if enabled
     const settings = getSessionSettings(sessionChatId);
@@ -2482,6 +2557,8 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
     if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
     if (command === 'cleanram') { await handleCleanRam(sock, from, msg, isFromMe); return true; }
+    if (command === 'stats') { await handleStats(sock, from, msg, sessionChatId); return true; }
+    if (command === 'remind') { await handleRemind(sock, from, msg, q); return true; }
     if (command === 'ping') {
         const start = Date.now();
         await sendText(sock, from, `🏓 بونغ! ${Date.now() - start} مللي ثانية`, msg);
