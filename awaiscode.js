@@ -196,16 +196,16 @@ const MENU_SECTIONS = [
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
     ["أدوات_المطور", ["تصفح","جوجل","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
-    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
+    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
-    ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
+    ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر","بنك","المتصدرين","مسخرة"]],
     ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
-    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
+    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
 ];
 
 function menuRuntime() {
@@ -2497,15 +2497,15 @@ async function handleCommands(sock, msg, sessionChatId) {
     const ARABIC_COMMANDS = {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
         'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
-        'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
+        'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','اختر':'pick','اختار':'pick','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse','جوجل':'google','بحث':'google','google':'google',
-        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
+        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
-        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
+        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
     };
     command = ARABIC_COMMANDS[command] || command;
     const q = args.slice(1).join(' ').trim();
@@ -3053,12 +3053,21 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── STUDENT EXTRAS ──
     if (command === 'calc') {
-        if (!q) { await sendText(sock, from, '❌ مثال: .calc 2+2*5', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .حاسبة 2+2*5', msg); return true; }
         try {
-            const safe = q.replace(/[^0-9+\-*/().%\s]/g, '');
+            const norm = q.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[×]/g, '*').replace(/[÷]/g, '/');
+            const safe = norm.replace(/[^0-9+\-*/().%\s]/g, '');
             const result = Function(`"use strict"; return (${safe})`)();
             await sendText(sock, from, `🧮 *النتيجة:* ${result}`, msg);
         } catch { await sendText(sock, from, '❌ تعبير غير صالح', msg); }
+        return true;
+    }
+    if (command === 'pick') {
+        if (!q) { await sendText(sock, from, '❌ مثال: .اختر أحمد، محمد، علي', msg); return true; }
+        const opts = q.split(/[،,|]/).map(s => s.trim()).filter(Boolean);
+        if (opts.length < 2) { await sendText(sock, from, '❌ اكتب خيارين على الأقل، مفصولين بفاصلة — مثال: .اختر أحمد، محمد، علي', msg); return true; }
+        const choice = opts[Math.floor(Math.random() * opts.length)];
+        await sendText(sock, from, `🎲 *الاختيار:* ${choice}`, msg);
         return true;
     }
     if (command === 'translate' || command === 'tr') {
@@ -3136,12 +3145,15 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── ISLAMIC EXTRAS ──
     if (command === 'prayertime' || command === 'prayer') {
-        const city = q || 'Karachi';
+        const city = q || 'الخرطوم';
         try {
-            const r = await axios.get(`https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=Pakistan&method=1`, AX);
-            const t = r.data?.data?.timings;
+            const r = await axios.get(`https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=Sudan&method=5`, AX);
+            const d = r.data?.data;
+            const t = d?.timings;
             if (!t) throw new Error('fail');
-            await sendText(sock, from, `🕌 *مواقيت الصلاة — ${city}*\n\nالفجر: ${t.Fajr}\nالظهر: ${t.Dhuhr}\nالعصر: ${t.Asr}\nالمغرب: ${t.Maghrib}\nالعشاء: ${t.Isha}`, msg);
+            const h = d.date?.hijri;
+            const hijri = h ? `\n\n🌙 ${h.day} ${h.month?.ar || ''} ${h.year} هـ` : '';
+            await sendText(sock, from, `🕌 *مواقيت الصلاة — ${city}*${hijri}\n\nالفجر: ${t.Fajr}\nالشروق: ${t.Sunrise}\nالظهر: ${t.Dhuhr}\nالعصر: ${t.Asr}\nالمغرب: ${t.Maghrib}\nالعشاء: ${t.Isha}`, msg);
         } catch { await sendText(sock, from, '❌ تعذّر جلب مواقيت الصلاة', msg); }
         return true;
     }
@@ -3755,21 +3767,45 @@ async function handleWallpaper(sock, from, msg, q) {
         return true;
     }
     if (command === 'weather') {
-        const city = q || 'Karachi';
+        const city = (q || 'الخرطوم').trim();
         try {
-            const r = await axios.get(`https://wttr.in/${encodeURIComponent(city)}?format=j1`, AX);
-            const c = r.data?.current_condition?.[0];
-            await sendText(sock, from, `🌤️ *الطقس — ${city}*\nالحرارة: ${c?.temp_C}°م\nالإحساس: ${c?.FeelsLikeC}°م\nالرطوبة: ${c?.humidity}%\nالوصف: ${c?.weatherDesc?.[0]?.value}`, msg);
-        } catch { await sendText(sock, from, '❌ فشل جلب الطقس', msg); }
+            // مدن سودانية مشهورة بإحداثياتها (البحث بالاسم العربي مرات بيجيب مدينة تانية بنفس الاسم في بلد تاني)
+            const KNOWN = { 'الخرطوم': [15.60, 32.53], 'الخرطوم بحري': [15.63, 32.53], 'أم درمان': [15.65, 32.48], 'ام درمان': [15.65, 32.48], 'بورتسودان': [19.62, 37.22], 'بور سودان': [19.62, 37.22], 'كسلا': [15.45, 36.40], 'القضارف': [14.04, 35.38], 'ود مدني': [14.40, 33.52], 'الأبيض': [13.18, 30.22], 'نيالا': [12.05, 24.88], 'الفاشر': [13.63, 25.35], 'عطبرة': [17.70, 33.98], 'سنار': [13.55, 33.62], 'كوستي': [13.17, 32.66], 'الجنينة': [13.45, 22.45] };
+            const ARAB = ['SD','EG','SA','AE','QA','KW','BH','OM','YE','JO','LB','SY','IQ','LY','TN','DZ','MA','MR','SO','DJ','KM'];
+            let lat, lon, name = city;
+            if (KNOWN[city]) { [lat, lon] = KNOWN[city]; }
+            else {
+                const g = await axios.get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=5&language=ar&format=json`, { ...AX, timeout: 10000 });
+                const res = g.data?.results || [];
+                if (!res.length) throw new Error('no city');
+                const pick = res.find(r => ARAB.includes(r.country_code)) || res[0];
+                lat = pick.latitude; lon = pick.longitude; name = pick.name || city;
+            }
+            const r = await axios.get(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto`, { ...AX, timeout: 10000 });
+            const c = r.data?.current;
+            if (!c) throw new Error('no weather');
+            const DESC = { 0: 'صافي ☀️', 1: 'صافي غالباً 🌤️', 2: 'غائم جزئياً ⛅', 3: 'غائم ☁️', 45: 'ضباب 🌫️', 48: 'ضباب متجمد 🌫️', 51: 'رذاذ خفيف 🌦️', 53: 'رذاذ 🌦️', 55: 'رذاذ كثيف 🌦️', 61: 'مطر خفيف 🌧️', 63: 'مطر 🌧️', 65: 'مطر غزير 🌧️', 71: 'ثلج خفيف 🌨️', 73: 'ثلج 🌨️', 75: 'ثلج كثيف 🌨️', 80: 'زخات مطر 🌧️', 81: 'زخات مطر 🌧️', 82: 'زخات مطر غزيرة 🌧️', 95: 'عاصفة رعدية ⛈️', 96: 'عاصفة رعدية مع برد ⛈️', 99: 'عاصفة رعدية مع برد ⛈️' };
+            await sendText(sock, from, `🌤️ *الطقس — ${name}*\nالحالة: ${DESC[c.weather_code] || '—'}\nالحرارة: ${c.temperature_2m}°م (إحساس ${c.apparent_temperature}°م)\nالرطوبة: ${c.relative_humidity_2m}%\nالرياح: ${c.wind_speed_10m} كم/س`, msg);
+        } catch { await sendText(sock, from, '❌ ما لقيت المدينة دي أو فشل جلب الطقس — جرب: .طقس الخرطوم', msg); }
         return true;
     }
     if (command === 'news') {
         try {
-            const r = await axios.get('https://www.reddit.com/r/worldnews/top.json?limit=5', { timeout: 20000, headers: { 'User-Agent': 'ItachiMD/1.0' } });
-            const posts = r.data?.data?.children || [];
-            let t = '📰 *أهم الأخبار*\n\n';
-            posts.forEach((p, i) => { t += `${i + 1}. ${p.data.title}\n`; });
-            await sendText(sock, from, t, msg);
+            const query = (q || '').trim();
+            const url = query
+                ? `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=ar&gl=EG&ceid=EG:ar`
+                : 'https://news.google.com/rss?hl=ar&gl=EG&ceid=EG:ar';
+            const r = await axios.get(url, { ...AX, timeout: 15000 });
+            const xml = String(r.data || '');
+            const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 5);
+            if (!items.length) throw new Error('no news');
+            const clean = s => (s || '').replace(/<!\[CDATA\[/g, '').replace(/\]\]>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+            const out = items.map((m, i) => {
+                const title = clean((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1]);
+                const link = clean((m[1].match(/<link>([\s\S]*?)<\/link>/) || [])[1]);
+                return `${i + 1}. *${title}*\n${link}`;
+            });
+            await sendText(sock, from, `📰 *${query ? `أخبار عن: ${query}` : 'أهم الأخبار'}*\n\n${out.join('\n\n')}`, msg);
         } catch { await sendText(sock, from, '❌ فشل جلب الأخبار', msg); }
         return true;
     }
@@ -3782,17 +3818,29 @@ async function handleWallpaper(sock, from, msg, q) {
         return true;
     }
     if (command === 'currency') {
-        if (!q) { await sendText(sock, from, '❌ مثال: .currency 100 USD PKR', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .تحويل_عملات 100 USD SDG\nأو: .دولار', msg); return true; }
         try {
             const parts = q.trim().split(/\s+/);
             const amount = parseFloat(parts[0]) || 1;
             const fromC = (parts[1] || 'USD').toUpperCase();
-            const toC = (parts[2] || 'PKR').toUpperCase();
+            const toC = (parts[2] || 'SDG').toUpperCase();
             const r = await axios.get(`https://open.er-api.com/v6/latest/${fromC}`, AX);
             const rate = r.data?.rates?.[toC];
             if (!rate) throw new Error('Invalid currency');
-            await sendText(sock, from, `💱 *${amount} ${fromC}* = *${(amount * rate).toFixed(2)} ${toC}*`, msg);
-        } catch { await sendText(sock, from, '❌ فشل تحويل العملات', msg); }
+            const AR_CUR = { USD: 'دولار أمريكي', SDG: 'جنيه سوداني', SAR: 'ريال سعودي', AED: 'درهم إماراتي', EGP: 'جنيه مصري', EUR: 'يورو', GBP: 'جنيه إسترليني', KWD: 'دينار كويتي', QAR: 'ريال قطري', TRY: 'ليرة تركية' };
+            const nm = c => AR_CUR[c] ? `${c} (${AR_CUR[c]})` : c;
+            await sendText(sock, from, `💱 *${amount} ${nm(fromC)}* = *${(amount * rate).toFixed(2)} ${nm(toC)}*\n(سعر الصرف: 1 ${fromC} = ${rate} ${toC})`, msg);
+        } catch { await sendText(sock, from, '❌ فشل تحويل العملات — تأكد من رموز العملات (مثال: USD SDG)', msg); }
+        return true;
+    }
+    if (command === 'dollar') {
+        try {
+            const r = await axios.get('https://open.er-api.com/v6/latest/USD', AX);
+            const rates = r.data?.rates || {};
+            const out = ['SDG', 'SAR', 'AED', 'EGP', 'EUR'].map(c => rates[c] ? `1 دولار = ${rates[c]} ${c}` : null).filter(Boolean);
+            if (!out.length) throw new Error('no rates');
+            await sendText(sock, from, `💵 *سعر الدولار اليوم*\n\n${out.join('\n')}`, msg);
+        } catch { await sendText(sock, from, '❌ فشل جلب سعر الدولار', msg); }
         return true;
     }
 
