@@ -796,37 +796,73 @@ async function handleStandings(sock, from, msg, q) {
 }
 
 // ── تنظيف الرام (.تنظيف_الرام) — للمالك بس ──
-// بيمسح الرسائل القديمة من كاش منع الحذف/التعديل (أكبر مستهلك للرام: لحد 1000 رسالة
-// لكل جلسة، وبعضها فيه وسائط) ويخلي أحدث 200 رسالة بس. الألعاب النشطة والأصوات
-// المحفوظة ما بتتمسح لأنها لسه قيد الاستعمال. لو نود شغال بـ --expose-gc بيفرض
-// جمع القمامة عشان رقم الذاكرة بعد التنظيف يكون حقيقي.
+// مستويان:
+//  - soft (العادي): بيمسح الرسائل القديمة من كاش منع الحذف/التعديل (أكبر مستهلك
+//    للرام: لحد 1000 رسالة لكل جلسة، وبعضها فيه وسائط) ويخلي أحدث 200 رسالة بس،
+//    ويمسح الأصوات المنتهية (>5 دقائق) والألعاب البايظة (>10 دقائق).
+//  - hard (الحالة الصعبة): فوق ده بيمسح الكاش كله + كل الألعاب النشطة + كل
+//    الأصوات المحفوظة. الإعدادات والنقاط ما بتتمسح أبداً (محفوظة في ملفات).
+// التنظيف الدوري: كل 60 ثانية بيتفحص الرام؛ لو وصلت حد RAM_SOFT_MB (افتراضي
+// 200 من 256MB) بينظف soft، ولو وصلت RAM_HARD_MB (افتراضي 230) بينظف hard.
+// لو نود شغال بـ --expose-gc بيفرض جمع القمامة عشان رقم الذاكرة بعد التنظيف يكون حقيقي.
+const RAM_SOFT_MB = Number(process.env.RAM_SOFT_MB || 200);
+const RAM_HARD_MB = Number(process.env.RAM_HARD_MB || 230);
+const RAM_CACHE_KEEP = 200;
 function fmtMB(b) { return (b / 1048576).toFixed(1); }
-async function handleCleanRam(sock, from, msg, isFromMe) {
-    if (!isFromMe) { await sendText(sock, from, '🔒 الأمر ده للمالك بس', msg); return; }
-    const before = process.memoryUsage();
-    let droppedMsgs = 0, sessions = 0, totalMsgs = 0;
+function cleanRamCaches(level) {
+    let droppedMsgs = 0, droppedGames = 0, droppedVoices = 0;
+    const now = Date.now();
     for (const m of sessionCaches.values()) {
-        sessions++;
-        totalMsgs += m.size;
-        if (m.size > 200) {
-            const drop = m.size - 200;
+        if (level === 'hard') { droppedMsgs += m.size; m.clear(); }
+        else if (m.size > RAM_CACHE_KEEP) {
+            const drop = m.size - RAM_CACHE_KEEP;
             for (const key of [...m.keys()].slice(0, drop)) m.delete(key);
             droppedMsgs += drop;
         }
     }
     msgCache.clear();
-    let gc = false;
-    if (typeof global.gc === 'function') { try { global.gc(); gc = true; } catch {} }
+    for (const [k, v] of pendingStickerVoice) {
+        if (level === 'hard' || (v && v.savedAt && now - v.savedAt > 5 * 60 * 1000)) { pendingStickerVoice.delete(k); droppedVoices++; }
+    }
+    for (const [k, g] of activeGames) {
+        if (level === 'hard' || (g && g.startedAt && now - g.startedAt > 10 * 60 * 1000)) {
+            try { if (g.timer) clearTimeout(g.timer); } catch {}
+            activeGames.delete(k); droppedGames++;
+        }
+    }
+    if (typeof global.gc === 'function') { try { global.gc(); } catch {} }
+    return { droppedMsgs, droppedGames, droppedVoices };
+}
+function autoCleanRam() {
+    const rssMB = process.memoryUsage().rss / 1048576;
+    if (rssMB < RAM_SOFT_MB) return;
+    const level = rssMB >= RAM_HARD_MB ? 'hard' : 'soft';
+    const before = process.memoryUsage();
+    const r = cleanRamCaches(level);
+    const after = process.memoryUsage();
+    console.log(`[RAM-AUTO] ${level} clean at RSS ${fmtMB(before.rss)}MB: dropped ${r.droppedMsgs} msgs, ${r.droppedGames} games, ${r.droppedVoices} voices → RSS ${fmtMB(after.rss)}MB, heap ${fmtMB(after.heapUsed)}MB`);
+    if (after.rss / 1048576 >= RAM_HARD_MB) console.log(`[RAM-AUTO] WARNING: RSS still >= ${RAM_HARD_MB}MB after hard clean — restart may be needed`);
+}
+// المراقبة الدورية: مرة واحدة لكل عملية، كل 60 ثانية (unref عشان ما تمنع إيقاف العملية).
+if (!global.__awaisRamWatch) {
+    global.__awaisRamWatch = setInterval(() => { try { autoCleanRam(); } catch {} }, 60 * 1000);
+    if (global.__awaisRamWatch.unref) global.__awaisRamWatch.unref();
+}
+async function handleCleanRam(sock, from, msg, isFromMe) {
+    if (!isFromMe) { await sendText(sock, from, '🔒 الأمر ده للمالك بس', msg); return; }
+    const before = process.memoryUsage();
+    const r = cleanRamCaches('soft');
     const after = process.memoryUsage();
     const freed = (before.heapUsed - after.heapUsed) / 1048576;
     let out = `🧹 *تنظيف الرام*\n\n`;
-    out += `🗑️ رسائل قديمة اتمسحت: ${droppedMsgs} من ${totalMsgs} (الجلسات: ${sessions})\n`;
-    out += `🎮 ألعاب نشطة: ${activeGames.size} (ما اتمسحت)\n`;
-    out += `🎙️ أصوات محفوظة: ${pendingStickerVoice.size} (ما اتمسحت)\n\n`;
+    out += `🗑️ رسائل قديمة اتمسحت: ${r.droppedMsgs} (خليت أحدث ${RAM_CACHE_KEEP} لكل جلسة)\n`;
+    out += `🎮 ألعاب بايظة اتمسحت: ${r.droppedGames} • 🎙️ أصوات منتهية: ${r.droppedVoices}\n`;
+    out += `🎮 ألعاب نشطة: ${activeGames.size} (ما اتمسحت) • 🎙️ أصوات محفوظة: ${pendingStickerVoice.size}\n\n`;
     out += `💾 قبل: ${fmtMB(before.heapUsed)} MB (إجمالي الرام: ${fmtMB(before.rss)} MB)\n`;
     out += `💾 بعد: ${fmtMB(after.heapUsed)} MB (إجمالي الرام: ${fmtMB(after.rss)} MB)\n`;
-    if (freed > 0.5) out += `✅ اتوفرت ${freed.toFixed(1)} MB من الذاكرة`;
-    else out += `✅ الكاش اتنضف — الذاكرة هتتحرر تلقائياً لما يحتاجها النظام`;
+    if (freed > 0.5) out += `✅ اتوفرت ${freed.toFixed(1)} MB من الذاكرة\n`;
+    else out += `✅ الكاش اتنضف — الذاكرة هتتحرر تلقائياً لما يحتاجها النظام\n`;
+    out += `\n⚙️ التنظيف التلقائي شغال: بينظف لما الرام توصل ${RAM_SOFT_MB}MB، وتنظيف قوي عند ${RAM_HARD_MB}MB`;
     await sendText(sock, from, out, msg);
 }
 
@@ -1748,7 +1784,7 @@ async function startGuessGame(sock, from, msg, mode) {
         return;
     }
     await react(sock, msg, mode === 'eyes' ? '👀' : mode === 'hard' ? '😈' : '🎌');
-    activeGames.set(from, { type: 'guess', kind: 'char', mode, answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false });
+    activeGames.set(from, { type: 'guess', kind: 'char', mode, answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false, startedAt: Date.now() });
     await askGuessRound(sock, from, msg);
 }
 
@@ -1759,7 +1795,7 @@ async function startAnimeGuessGame(sock, from, msg) {
         return;
     }
     await react(sock, msg, '🎌');
-    activeGames.set(from, { type: 'anime', kind: 'anime', mode: 'full', answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false });
+    activeGames.set(from, { type: 'anime', kind: 'anime', mode: 'full', answer: '', anime: '', accepted: [], fullBuf: null, timer: null, advancing: false, startedAt: Date.now() });
     await askGuessRound(sock, from, msg);
 }
 
@@ -1987,7 +2023,7 @@ async function startQuizGame(sock, from, msg) {
         return;
     }
     await react(sock, msg, '🎌');
-    activeGames.set(from, { type: 'quiz', answer: '', correctIdx: -1, timer: null, advancing: false });
+    activeGames.set(from, { type: 'quiz', answer: '', correctIdx: -1, timer: null, advancing: false, startedAt: Date.now() });
     await askQuizQuestion(sock, from, msg);
 }
 
@@ -2016,7 +2052,7 @@ async function startRiddleGame(sock, from, msg) {
     await react(sock, msg, '🧩');
     const item = RIDDLES[Math.floor(Math.random() * RIDDLES.length)];
     const accepted = item.a.map(normalizeAnswer);
-    const game = { type: 'riddle', answer: item.a[0], accepted, timer: null };
+    const game = { type: 'riddle', answer: item.a[0], accepted, timer: null, startedAt: Date.now() };
     game.timer = setTimeout(async () => {
         if (!activeGames.has(from)) return;
         activeGames.delete(from);
@@ -2035,7 +2071,7 @@ async function startNumberGame(sock, from, msg) {
     }
     await react(sock, msg, '🎲');
     const target = 1 + Math.floor(Math.random() * 100);
-    const game = { type: 'number', answer: String(target), target, timer: null };
+    const game = { type: 'number', answer: String(target), target, timer: null, startedAt: Date.now() };
     game.timer = setTimeout(async () => {
         if (!activeGames.has(from)) return;
         activeGames.delete(from);
@@ -2074,7 +2110,7 @@ async function startQuizRoundGame(sock, from, msg) {
             }
             questions.push({ question: translated[0], options, correctIdx: options.indexOf(translated[1]), answer: translated[1] });
         }
-        const game = { type: 'quizround', questions, idx: -1, scores: {}, timer: null, advancing: false };
+        const game = { type: 'quizround', questions, idx: -1, scores: {}, timer: null, advancing: false, startedAt: Date.now() };
         activeGames.set(from, game);
         await advanceQuizRound(sock, from, msg);
     } catch (e) {
@@ -2934,7 +2970,7 @@ async function handleCommands(sock, msg, sessionChatId) {
                 const old = pendingStickerVoice.get(from);
                 if (old?.timer) clearTimeout(old.timer);
                 const timer = setTimeout(() => pendingStickerVoice.delete(from), 5 * 60 * 1000);
-                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, timer });
+                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, timer, savedAt: Date.now() });
                 await sendText(sock, from, startAt > 0 ? `🎙️ تمام، حفظت صوتك من الثانية ${startAt}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
                 return true;
             }
