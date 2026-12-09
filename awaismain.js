@@ -110,6 +110,56 @@ function readCreds(authPath) {
 }
 function isPairedOnDisk(authPath) { return credsPaired(readCreds(authPath)); }
 
+// ── Session backup/restore via env var: restarts without a new pairing code ──
+// Hostless wipes the container filesystem on every deploy/restart, so creds.json is lost
+// and the bot asks for a fresh pairing code each time. Fix: keep the creds in an env var.
+//   AWAIS_SESSION_CREDS = base64 of the session's creds.json (set in Hostless env vars).
+// On start the bot restores it to disk BEFORE Baileys loads, so it reconnects by itself.
+// After every connect (and on creds updates, throttled) the bot prints the CURRENT creds
+// as [SESSION-BACKUP:...] so the env var can be refreshed from the Hostless logs.
+// ⚠️ The blob is a live WhatsApp login — as sensitive as a password. Never share it.
+function decodeSessionCreds() {
+    const b64 = process.env.AWAIS_SESSION_CREDS;
+    if (!b64) return null;
+    try {
+        const creds = JSON.parse(Buffer.from(String(b64).trim(), 'base64').toString('utf8'));
+        return (creds && typeof creds === 'object') ? creds : null;
+    } catch { return null; }
+}
+function restoreSessionFromEnv(authPath, phone) {
+    try {
+        if (isPairedOnDisk(authPath)) return false; // disk already has a linked session — keep it
+        const creds = decodeSessionCreds();
+        if (!creds || !credsPaired(creds)) return false;
+        if (phone) {
+            const savedNum = String((creds.me && creds.me.id) || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+            const wantNum = String(phone).replace(/\D/g, '');
+            if (savedNum && wantNum && savedNum !== wantNum) {
+                console.log(`[session] AWAIS_SESSION_CREDS belongs to +${savedNum}, not +${wantNum} — not restoring.`);
+                return false;
+            }
+        }
+        fs.mkdirSync(authPath, { recursive: true });
+        fs.writeFileSync(path.join(authPath, 'creds.json'), JSON.stringify(creds));
+        console.log('[session] Restored WhatsApp session from AWAIS_SESSION_CREDS — reconnecting without a pairing code.');
+        return true;
+    } catch (e) {
+        console.log('[session] Could not restore session from env var: ' + (e && e.message));
+        return false;
+    }
+}
+let _lastBackupAt = 0;
+function logSessionBackup(authPath, chatId) {
+    try {
+        const now = Date.now();
+        if (now - _lastBackupAt < 10 * 60 * 1000) return; // at most once per 10 min
+        const creds = readCreds(authPath);
+        if (!creds || !credsPaired(creds)) return;
+        _lastBackupAt = now;
+        console.log(`[SESSION-BACKUP:${chatId}] ${Buffer.from(JSON.stringify(creds), 'utf8').toString('base64')}`);
+    } catch {}
+}
+
 function withTimeout(promise, ms) {
     return new Promise((resolve, reject) => {
         const t = setTimeout(() => reject(new Error('timeout after ' + Math.round(ms / 1000) + 's')), ms);
@@ -326,6 +376,10 @@ class Session {
         const gen = this._gen;
         const id = this.chatId;
 
+        // Restore a saved session from the env var BEFORE anything wipes the folder,
+        // so a restart/redeploy reconnects without a pairing code.
+        restoreSessionFromEnv(this.authPath, phone);
+
         // Unpaired + number given = always start from a clean folder (no half-written creds from a failed try)
         if (phone && !isPairedOnDisk(this.authPath)) {
             try { fs.rmSync(this.authPath, { recursive: true, force: true }); } catch {}
@@ -382,6 +436,7 @@ class Session {
 
         sock.ev.on('creds.update', async () => {
             try { await saveCreds(); } catch (e) { console.log(`[${id}] Could not save the session: ${e && e.message}`); }
+            logSessionBackup(this.authPath, id);
         });
 
         // ── Pairing code (asked only when WhatsApp is ready, and only once per socket) ──
@@ -549,6 +604,7 @@ WhatsApp pe bhejo:
                 const _bo = wasReconnecting && !this._justPaired;
                 this._justPaired = false;
                 console.log(`[${this.chatId}] Connected ✅` + (_bo ? `  (back online after ${wasReconnecting} reconnect tr${wasReconnecting === 1 ? 'y' : 'ies'} - no restart needed)` : ''));
+                logSessionBackup(this.authPath, id);
             }
 
             if (connection === 'close') {

@@ -195,7 +195,7 @@ const MENU_SECTIONS = [
     ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
-    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
+    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
@@ -203,6 +203,7 @@ const MENU_SECTIONS = [
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر","بنك","المتصدرين","مسخرة"]],
+    ["رياضة", ["مباريات","ترتيب_الدوري","جدول"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
 ];
@@ -558,6 +559,218 @@ async function handleIp(sock, from, msg, q) {
         await sendText(sock, from, `🌍 *معلومات IP*\nIP: ${d.query}\nالدولة: ${d.country}\nالمدينة: ${d.city}\nمزود الخدمة: ${d.isp}\nالمنظمة: ${d.org}`, msg);
     } catch (e) {
         await sendText(sock, from, `❌ فشل: ${e.message}`, msg);
+    }
+}
+
+// ── فحص رقم هاتف: الدولة + الشركة (للسودان) + الصلاحية — بدون مفتاح API ──
+// الاسم والجنس ما بيتعرفوا من الرقم نفسه: الاسم محتاج Truecaller (حساب/مفتاح) والجنس ما في خدمة بتطلعه من رقم.
+const PHONE_COUNTRIES = [
+    ['249', 'السودان'], ['211', 'جنوب السودان'], ['20', 'مصر'], ['966', 'السعودية'], ['971', 'الإمارات'], ['974', 'قطر'], ['965', 'الكويت'], ['973', 'البحرين'], ['968', 'عُمان'], ['962', 'الأردن'], ['961', 'لبنان'], ['963', 'سوريا'], ['964', 'العراق'], ['967', 'اليمن'], ['218', 'ليبيا'], ['216', 'تونس'], ['213', 'الجزائر'], ['212', 'المغرب'], ['222', 'موريتانيا'], ['253', 'جيبوتي'], ['252', 'الصومال'], ['251', 'إثيوبيا'], ['254', 'كينيا'], ['255', 'تنزانيا'], ['256', 'أوغندا'], ['234', 'نيجيريا'], ['27', 'جنوب أفريقيا'], ['91', 'الهند'], ['92', 'باكستان'], ['880', 'بنغلاديش'], ['90', 'تركيا'], ['98', 'إيران'], ['7', 'روسيا'], ['380', 'أوكرانيا'], ['44', 'بريطانيا'], ['33', 'فرنسا'], ['49', 'ألمانيا'], ['39', 'إيطاليا'], ['34', 'إسبانيا'], ['31', 'هولندا'], ['46', 'السويد'], ['47', 'النرويج'], ['45', 'الدنمارك'], ['41', 'سويسرا'], ['43', 'النمسا'], ['30', 'اليونان'], ['351', 'البرتغال'], ['1', 'أمريكا / كندا'], ['52', 'المكسيك'], ['55', 'البرازيل'], ['54', 'الأرجنتين'], ['57', 'كولومبيا'], ['51', 'بيرو'], ['56', 'تشيلي'], ['81', 'اليابان'], ['82', 'كوريا الجنوبية'], ['86', 'الصين'], ['62', 'إندونيسيا'], ['60', 'ماليزيا'], ['65', 'سنغافورة'], ['61', 'أستراليا'], ['64', 'نيوزيلندا'],
+];
+// شركات السودان حسب البادئة بعد كود الدولة (أو بعد الصفر في الصيغة المحلية)
+function sudanCarrier(prefix2) {
+    if (prefix2 === '90' || prefix2 === '91') return 'زين';
+    if (prefix2 === '93' || prefix2 === '99') return 'MTN';
+    if (prefix2 === '10' || prefix2 === '11' || prefix2 === '12' || prefix2 === '15') return 'سوداني';
+    if (prefix2 === '92') return 'زين / MTN (البادئة مشتركة)';
+    return null;
+}
+async function handlePhoneLookup(sock, from, msg, q) {
+    if (!q) {
+        await sendText(sock, from, '❌ اكتب رقم الهاتف!\n*مثال:* .فحص_رقم 249912345678\nأو: .فحص_رقم 0912345678', msg);
+        return;
+    }
+    let raw = String(q).trim().split(/\s+/)[0];
+    raw = raw.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+    let digits = raw.replace(/[^\d]/g, '');
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    // صيغة محلية سودانية: 0 + 9 أرقام (مثال 0912345678)
+    let country = null, cc = null, national = digits;
+    if (digits.length === 10 && digits.startsWith('0')) {
+        country = 'السودان'; cc = '249'; national = digits.slice(1);
+    } else {
+        let best = null;
+        for (const [code, name] of PHONE_COUNTRIES) {
+            if (digits.startsWith(code) && (!best || code.length > best[0].length)) best = [code, name];
+        }
+        if (best) { cc = best[0]; country = best[1]; national = digits.slice(cc.length); }
+    }
+    const valid = /^\d{7,15}$/.test(digits) && !!country && national.length >= 7 && national.length <= 12;
+    let carrier = null, type = null;
+    if (country === 'السودان') {
+        carrier = sudanCarrier(national.slice(0, 2));
+        if (carrier) type = 'موبايل';
+    }
+    const intl = cc ? `+${cc} ${national}` : `+${digits}`;
+    let out = `📱 *معلومات الرقم*\nالرقم: ${intl}\nالدولة: ${country || 'غير معروفة (كود الدولة مش في القائمة)'}\n`;
+    if (cc) out += `كود الدولة: +${cc}\n`;
+    if (carrier) out += `الشركة: ${carrier}\n`;
+    if (type) out += `النوع: ${type}\n`;
+    out += `الصلاحية: ${valid ? '✅ صيغة صحيحة' : '❌ الصيغة غير صحيحة أو ناقصة'}\n`;
+    // ── واتساب: هل الرقم مسجل؟ + الحالة (About) + الصورة ──
+    if (valid && cc) {
+        const jid = cc + national + '@s.whatsapp.net';
+        try {
+            const res = await sock.onWhatsApp(jid);
+            const exists = res && res[0] && res[0].exists;
+            out += `\n💬 *واتساب:* ${exists ? '✅ الرقم مسجل في واتساب' : '❌ الرقم غير مسجل في واتساب'}\n`;
+            if (exists) {
+                try {
+                    const st = await sock.fetchStatus(jid);
+                    if (st && st.status) out += `📝 الحالة: ${String(st.status).slice(0, 200)}\n`;
+                } catch {}
+                try {
+                    const pp = await sock.profilePictureUrl(jid, 'image');
+                    if (pp) out += `🖼️ الصورة: ${pp}\n`;
+                } catch {}
+            }
+        } catch {}
+    }
+    // ── بحث في النت عن الرقم (تقارير إزعاج/احتيال أو صفحات مرتبطة) ──
+    try {
+        const r = await axios.get(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent('"' + intl + '"')}`, { ...AX, timeout: 10000 });
+        const htmlText = String(r.data || '');
+        const links = [...htmlText.matchAll(/href="([^"]+)" class='result-link'>([^<]+)<\/a>/g)];
+        const hits = [];
+        for (let i = 0; i < links.length && hits.length < 3; i++) {
+            const title = links[i][2].replace(/&amp;/g, '&').replace(/&quot;/g, '"').trim();
+            if (/more info/i.test(title) || /duckduckgo-help/i.test(links[i][1])) continue;
+            let href = links[i][1];
+            const m2 = href.match(/uddg=([^&]+)/);
+            if (m2) { try { href = decodeURIComponent(m2[1]); } catch {} }
+            if (href.startsWith('//')) href = 'https:' + href;
+            hits.push(`• ${title}\n  ${href}`);
+        }
+        if (hits.length) out += `\n🔍 *من النت:*\n${hits.join('\n')}\n`;
+        else out += `\n🔍 *من النت:* ما لقيت أي صفحة مرتبطة بالرقم.\n`;
+    } catch {}
+    out += `\nℹ️ الاسم الحقيقي ما بيظهر إلا لو كان في الحالة/الصورة، أو عبر Truecaller (حساب/مفتاح). الجنس ما في خدمة بتطلعه من رقم. فيسبوك وتيليجرام وإنستغرام ما بيسمحوا بالبحث برقم الهاتف بدون تسجيل دخول.`;
+    await sendText(sock, from, out, msg);
+}
+
+// ── مباريات كرة القدم (ESPN — مجاني بدون مفتاح) ──
+const MATCH_LEAGUES = {
+    'انجليزي': ['eng.1', 'الدوري الإنجليزي'], 'اسباني': ['esp.1', 'الدوري الإسباني'],
+    'ايطالي': ['ita.1', 'الدوري الإيطالي'], 'الماني': ['ger.1', 'الدوري الألماني'],
+    'فرنسي': ['fra.1', 'الدوري الفرنسي'], 'ابطال': ['uefa.champions', 'دوري أبطال أوروبا'],
+    'اوروبي': ['uefa.europa', 'الدوري الأوروبي'],
+    'هولندي': ['ned.1', 'الدوري الهولندي'],
+    'برتغالي': ['por.1', 'الدوري البرتغالي'], 'تركي': ['tur.1', 'الدوري التركي'],
+};
+function findLeague(q) {
+    let t = normalizeArabicName(q || '');
+    const tries = [t, t.replace(/^الدوري\s+/, ''), t.replace(/^ال/, ''), t.replace(/^الدوري\s+/, '').replace(/^ال/, ''), t.replace(/^دوري\s+/, '').replace(/^ال/, '')];
+    for (const k of tries) { if (MATCH_LEAGUES[k]) return MATCH_LEAGUES[k]; }
+    return null;
+}
+const AR_TEAMS = {
+    'Real Madrid': 'ريال مدريد', 'Barcelona': 'برشلونة', 'Atlético Madrid': 'أتلتيكو مدريد', 'Athletic Club': 'أتلتيك بلباو', 'Real Sociedad': 'ريال سوسيداد', 'Sevilla': 'إشبيلية', 'Real Betis': 'ريال بيتيس', 'Valencia': 'فالنسيا', 'Villarreal': 'فياريال', 'Getafe': 'خيتافي', 'Celta Vigo': 'سيلتا فيغو', 'Espanyol': 'إسبانيول', 'Osasuna': 'أوساسونا', 'Mallorca': 'مايوركا',
+    'Arsenal': 'أرسنال', 'Manchester City': 'مانشستر سيتي', 'Manchester United': 'مانشستر يونايتد', 'Liverpool': 'ليفربول', 'Chelsea': 'تشيلسي', 'Tottenham Hotspur': 'توتنهام', 'Newcastle United': 'نيوكاسل', 'Aston Villa': 'أستون فيلا', 'Brighton & Hove Albion': 'برايتون', 'Brentford': 'برينتفورد', 'Fulham': 'فولهام', 'West Ham United': 'وست هام', 'Everton': 'إيفرتون', 'Crystal Palace': 'كريستال بالاس', 'Nottingham Forest': 'نوتنغهام فورست', 'Wolverhampton Wanderers': 'ولفرهامبتون', 'Leeds United': 'ليدز', 'Ipswich Town': 'إيبسويتش', 'Leicester City': 'ليستر', 'Sunderland': 'سندرلاند', 'Burnley': 'بيرنلي',
+    'Bayern Munich': 'بايرن ميونخ', 'Borussia Dortmund': 'بوروسيا دورتموند', 'RB Leipzig': 'لايبزيغ', 'Bayer Leverkusen': 'باير ليفركوزن', 'Eintracht Frankfurt': 'آينتراخت فرانكفورت',
+    'Inter': 'إنتر', 'AC Milan': 'ميلان', 'Juventus': 'يوفنتوس', 'Napoli': 'نابولي', 'Roma': 'روما', 'Atalanta': 'أتالانتا', 'Lazio': 'لاتسيو', 'Fiorentina': 'فيورنتينا',
+    'Paris Saint-Germain': 'باريس سان جيرمان', 'Marseille': 'مارسيليا', 'Monaco': 'موناكو', 'Lille': 'ليل', 'Lyon': 'ليون',
+    'Ajax': 'أياكس', 'PSV Eindhoven': 'آيندهوفن', 'Feyenoord': 'فاينورد',
+    'Porto': 'بورتو', 'Benfica': 'بنفيكا', 'Sporting CP': 'سبورتينغ',
+    'Celtic': 'سيلتيك', 'Rangers': 'رينجرز',
+    'Galatasaray': 'غلطة سراي', 'Fenerbahçe': 'فنربخشة', 'Beşiktaş': 'بشكتاش',
+    'Al Hilal': 'الهلال', 'Al Nassr': 'النصر', 'Al Ittihad': 'الاتحاد', 'Al Ahli': 'الأهلي', 'Al Ettifaq': 'الاتفاق', 'Al Shabab': 'الشباب',
+    'Al Ahly': 'الأهلي', 'Zamalek': 'الزمالك', 'Pyramids FC': 'بيراميدز',
+    'Wydad AC': 'الوداد', 'Raja Casablanca': 'الرجاء', 'Espérance de Tunis': 'الترجي',
+};
+function arTeam(name, shortName) {
+    return AR_TEAMS[name] || AR_TEAMS[shortName] || shortName || name;
+}
+function fmtTimeCAT(iso) {
+    try { return new Date(iso).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Khartoum', hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
+}
+function dayCAT(iso) {
+    try { return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Khartoum' }); } catch { return ''; }
+}
+function fmtMatch(ev, leagueName) {
+    const comp = (ev.competitions && ev.competitions[0]) || {};
+    const home = (comp.competitors || []).find(c => c.homeAway === 'home');
+    const away = (comp.competitors || []).find(c => c.homeAway === 'away');
+    if (!home || !away) return null;
+    const hn = arTeam(home.team?.displayName, home.team?.shortDisplayName);
+    const an = arTeam(away.team?.displayName, away.team?.shortDisplayName);
+    const st = ev.status?.type?.state;
+    const clock = ev.status?.displayClock || ev.status?.type?.shortDetail || '';
+    const lg = leagueName ? ' — ' + leagueName : '';
+    if (st === 'in') return `🔴 *${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}* (${clock})${lg}`;
+    if (st === 'post') return `✅ ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an} (انتهت)${lg}`;
+    return `⏰ ${fmtTimeCAT(ev.date)} — ${hn} × ${an}${lg}`;
+}
+async function espnScoreboard(leagueCode) {
+    try {
+        const r = await axios.get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard`, { ...AX, timeout: 12000 });
+        return r.data || null;
+    } catch { return null; }
+}
+async function handleMatches(sock, from, msg, q) {
+    const leagueQ = (q || '').trim();
+    if (leagueQ) {
+        const lg = findLeague(leagueQ);
+        if (!lg) {
+            await sendText(sock, from, '❌ الدوري ده مش في القائمة.\nالدوريات: انجليزي، اسباني، ايطالي، الماني، فرنسي، ابطال، هولندي، برتغالي، تركي، اوروبي\n*مثال:* .مباريات انجليزي', msg);
+            return;
+        }
+        const data = await espnScoreboard(lg[0]);
+        if (!data || !(data.events || []).length) { await sendText(sock, from, '❌ ما لقيت مباريات للدوري ده هسه، جرب تاني بعد شوية', msg); return; }
+        const lines = [];
+        for (const ev of data.events.slice(0, 10)) {
+            const s = fmtMatch(ev, null);
+            if (s) lines.push(s);
+        }
+        await sendText(sock, from, `⚽ *${lg[1]}*\n\n${lines.join('\n')}`, msg);
+        return;
+    }
+    // مباريات اليوم من الدوريات الكبيرة
+    const codes = [['eng.1', 'الإنجليزي'], ['esp.1', 'الإسباني'], ['ita.1', 'الإيطالي'], ['ger.1', 'الألماني'], ['fra.1', 'الفرنسي'], ['uefa.champions', 'الأبطال'], ['ned.1', 'الهولندي']];
+    const results = await Promise.allSettled(codes.map(([c]) => espnScoreboard(c)));
+    const today = dayCAT(new Date().toISOString());
+    const live = [], todays = [], upcoming = [];
+    results.forEach((r, i) => {
+        if (r.status !== 'fulfilled' || !r.value) return;
+        const lgName = codes[i][1];
+        for (const ev of r.value.events || []) {
+            const st = ev.status?.type?.state;
+            const s = fmtMatch(ev, lgName);
+            if (!s) continue;
+            if (st === 'in') live.push(s);
+            else if (dayCAT(ev.date) === today) todays.push(s);
+            else if (st === 'pre') upcoming.push(s);
+        }
+    });
+    let out = '⚽ *مباريات اليوم*\n';
+    if (live.length) out += `\n🔴 *جارية الآن:*\n${live.join('\n')}\n`;
+    if (todays.length) out += `\n📅 *اليوم:*\n${todays.slice(0, 10).join('\n')}\n`;
+    if (!live.length && !todays.length) {
+        if (upcoming.length) out += `\n⏭️ *القادمة:*\n${upcoming.slice(0, 8).join('\n')}\n`;
+        else out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
+    }
+    out += `\n\nلدوري معين: .مباريات انجليزي\nللترتيب: .ترتيب_الدوري انجليزي`;
+    await sendText(sock, from, out, msg);
+}
+async function handleStandings(sock, from, msg, q) {
+    const lg = findLeague((q || '').trim());
+    if (!lg) {
+        await sendText(sock, from, '❌ اكتب اسم الدوري.\nالدوريات: انجليزي، اسباني، ايطالي، الماني، فرنسي، ابطال، هولندي، برتغالي، تركي، اوروبي\n*مثال:* .ترتيب_الدوري انجليزي', msg);
+        return;
+    }
+    try {
+        const r = await axios.get(`https://site.web.api.espn.com/apis/v2/sports/soccer/${lg[0]}/standings`, { ...AX, timeout: 12000 });
+        const ch = (r.data && r.data.children) || [];
+        const entries = (ch[0] && ch[0].standings && ch[0].standings.entries) || [];
+        if (!entries.length) throw new Error('empty');
+        const lines = entries.slice(0, 10).map((e, i) => {
+            const stats = {};
+            for (const s of e.stats || []) stats[s.name] = s.displayValue;
+            const name = arTeam(e.team?.displayName, e.team?.shortDisplayName);
+            return `${i + 1}. ${name} — ${stats.points || 0} نقطة (${stats.gamesPlayed || 0} مباراة)`;
+        });
+        await sendText(sock, from, `🏆 *ترتيب ${lg[1]}*\n\n${lines.join('\n')}`, msg);
+    } catch {
+        await sendText(sock, from, '❌ ما قدرت أجيب الترتيب هسه، جرب تاني بعد شوية', msg);
     }
 }
 
@@ -1988,12 +2201,12 @@ async function handleCommands(sock, msg, sessionChatId) {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
         'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
-        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
+        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
     };
@@ -2173,6 +2386,9 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'webss') { await handleWebSS(sock, from, msg, q); return true; }
     if (command === 'whois') { await handleWhois(sock, from, msg, q); return true; }
     if (command === 'ip') { await handleIp(sock, from, msg, q); return true; }
+    if (command === 'phonelookup') { await handlePhoneLookup(sock, from, msg, q); return true; }
+    if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
+    if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
     if (command === 'ping') {
         const start = Date.now();
         await sendText(sock, from, `🏓 بونغ! ${Date.now() - start} مللي ثانية`, msg);
@@ -2637,15 +2853,23 @@ async function handleCommands(sock, msg, sessionChatId) {
         // ستيكر صوتي: صوت الفيديو الأصلي، أو صوتك أنت (رسالة صوتية) مع صورة/فيديو.
         // الخطوة 1: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك،
         // الخطوة 2: ردّ على صورة أو فيديو بنفس الأمر عشان يتركب الستيكر بصوتك.
+        // ممكن تحدد بداية الصوت: .ستيكر_صوت 22.40 (يبدأ من الثانية 22.4) أو .ستيكر_صوت 1:22
+        const startAt = (() => {
+            const s = String(q || '').trim().replace(',', '.');
+            const m = s.match(/^(\d+):(\d{1,2})(?:\.(\d{1,3}))?$/);
+            if (m) return Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number('0.' + m[3]) : 0);
+            const n = Number(s);
+            return Number.isFinite(n) && n > 0 ? n : 0;
+        })();
         try {
             const media = await getStickerMedia(sock, from, msg);
             if (!media.buffer || !media.kind) {
-                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو.\nأو: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك، وبعدها ردّ على صورة/فيديو بنفس الأمر.', msg);
+                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو.\nأو: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك، وبعدها ردّ على صورة/فيديو بنفس الأمر.\n💡 ممكن تحدد بداية الصوت: .ستيكر_صوت 22.40 (يبدأ من الثانية 22.4)', msg);
                 return true;
             }
             if (media.kind === 'audio') {
                 await react(sock, msg, '🎙️');
-                const opus = await audioBufferToOpus(media.buffer);
+                const opus = await audioBufferToOpus(media.buffer, { startAt });
                 if (!opus) {
                     await sendText(sock, from, '❌ ما قدرت أحوّل الصوت ده، جرّب رسالة صوتية تانية.', msg);
                     return true;
@@ -2654,7 +2878,7 @@ async function handleCommands(sock, msg, sessionChatId) {
                 if (old?.timer) clearTimeout(old.timer);
                 const timer = setTimeout(() => pendingStickerVoice.delete(from), 5 * 60 * 1000);
                 pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, timer });
-                await sendText(sock, from, '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
+                await sendText(sock, from, startAt > 0 ? `🎙️ تمام، حفظت صوتك من الثانية ${startAt}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
                 return true;
             }
             if (media.buffer.length > 32 * 1024 * 1024) {
@@ -2667,13 +2891,13 @@ async function handleCommands(sock, msg, sessionChatId) {
             if (pending) {
                 if (pending.timer) clearTimeout(pending.timer);
                 pendingStickerVoice.delete(from);
-                built = await buildSoundSticker(media.buffer, { externalAudio: { ogg: pending.ogg, seconds: pending.seconds }, isVideo: media.kind === 'video' });
+                built = await buildSoundSticker(media.buffer, { externalAudio: { ogg: pending.ogg, seconds: pending.seconds }, isVideo: media.kind === 'video', startAt });
             } else {
                 if (media.kind !== 'video') {
                     await sendText(sock, from, '🔊 الصورة محتاجة صوت: أول ردّ على رسالة صوتية بالأمر .ستيكر_صوت عشان تحفظ صوتك، وبعدها ردّ على الصورة بنفس الأمر.', msg);
                     return true;
                 }
-                built = await buildSoundSticker(media.buffer, { isVideo: true });
+                built = await buildSoundSticker(media.buffer, { isVideo: true, startAt });
             }
             if (!built) {
                 await sendText(sock, from, '❌ الفيديو ده ما فيه صوت — جرّب فيديو فيه صوت، أو احفظ صوتك أول (ردّ على رسالة صوتية بالأمر .ستيكر_صوت).', msg);
@@ -2682,6 +2906,11 @@ async function handleCommands(sock, msg, sessionChatId) {
             await sendSoundSticker(sock, from, built, msg);
             await sendText(sock, from, '🔊 تم إرسال الستيكر الصوتي! (اضغط على أيقونة الصوت في الستيكر عشان تسمعه)', msg);
         } catch (e) {
+            const m = String(e && e.message || '').match(/^START_BEYOND_DURATION:(\d+)/);
+            if (m) {
+                await sendText(sock, from, `❌ الصوت مدته ${m[1]} ثواني بس — الثانية اللي اخترتها أكبر من مدته. اختار ثانية أقل.`, msg);
+                return true;
+            }
             console.log('Sound sticker error:', e.message);
             await sendText(sock, from, '❌ فشل صنع الستيكر الصوتي، جرّب فيديو أقصر.', msg);
         }
@@ -3084,18 +3313,48 @@ async function handleCommands(sock, msg, sessionChatId) {
         await sendText(sock, from, '😀 مثال: .emojimix 😀+🔥\n(الميزة تحتاج واجهة خلط الرموز)', msg); return true;
     }
 
+// ── خلفيات حسب الاختيار (Wallhaven + Openverse) ──
+async function handleWallpaper(sock, from, msg, q) {
+    const query = (q || '').trim();
+    // بدون اسم: خلفية عشوائية زي قبل
+    if (!query) {
+        try {
+            await sock.sendMessage(from, { image: { url: `https://picsum.photos/1080/1920?random=${Date.now()}` }, caption: `🖼️ خلفية\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+        } catch { await sendText(sock, from, '❌ فشل', msg); }
+        return;
+    }
+    const qEn = await translateToEn(query);
+    let imgUrl = null;
+    // Wallhaven — مكتبة خلفيات مجانية بدون مفتاح
+    try {
+        const r = await axios.get(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(qEn)}&categories=111&purity=100&sorting=relevance&order=desc&page=1`, { ...AX, timeout: 12000 });
+        const list = (r.data && r.data.data) || [];
+        if (list.length) imgUrl = list[Math.floor(Math.random() * Math.min(list.length, 10))].path;
+    } catch {}
+    // بديل: Openverse (صور حرة)
+    if (!imgUrl) {
+        try {
+            const r = await axios.get(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(qEn)}&page_size=10&license_type=commercial`, { ...AX, timeout: 12000, headers: { ...AX.headers, 'User-Agent': 'AwaisXMD-Bot/2.1' } });
+            const list = (r.data && r.data.results) || [];
+            if (list.length) imgUrl = list[Math.floor(Math.random() * list.length)].url;
+        } catch {}
+    }
+    if (!imgUrl) {
+        await sendText(sock, from, `❌ ما لقيت خلفية لـ "${query}"، جرّب اسم تاني (مثال: .خلفية ميسي)`, msg);
+        return;
+    }
+    try {
+        await sock.sendMessage(from, { image: { url: imgUrl }, caption: `🖼️ خلفية: ${query}\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+    } catch { await sendText(sock, from, '❌ فشل إرسال الصورة، جرّب تاني', msg); }
+}
+
     // ── DPZ + MORE ──
     if (command === 'boydp') { await handleDpz(sock, from, msg, 'boy'); return true; }
     if (command === 'girldp') { await handleDpz(sock, from, msg, 'girl'); return true; }
     if (command === 'coupledp') { await handleDpz(sock, from, msg, 'couple'); return true; }
     if (command === 'animedp') { await handleDpz(sock, from, msg, 'anime'); return true; }
     if (command === 'randomdp') { await handleDpz(sock, from, msg, 'random'); return true; }
-    if (command === 'wallpaper') {
-        try {
-            await sock.sendMessage(from, { image: { url: `https://picsum.photos/1080/1920?random=${Date.now()}` }, caption: `🖼️ خلفية\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-        } catch { await sendText(sock, from, '❌ فشل', msg); }
-        return true;
-    }
+    if (command === 'wallpaper') { await handleWallpaper(sock, from, msg, q); return true; }
     if (command === 'cat') {
         try {
             const r = await axios.get('https://api.thecatapi.com/v1/images/search', AX);
