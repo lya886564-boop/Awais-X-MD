@@ -192,7 +192,7 @@ function smallCaps(t) {
 // Menu sections: [title, [commands...]] — yahan se menu automatically banta hai
 const MENU_SECTIONS = [
     ["عام", ["القائمة","مساعدة","معلومات","عن_البوت","القوانين","نكتة","اقتباس","الوقت","التاريخ","تغيير_الصورة","المالك","السكربت","الدعم"]],
-    ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
+    ["يوتيوب", ["تحميل_صوت","أغنية","كلمات","فيديو","تحميل_فيديو"]],
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
     ["أدوات_المطور", ["تصفح","جوجل","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
@@ -854,6 +854,49 @@ async function handleTeamLogo(sock, from, msg, q) {
     } catch {
         await sendText(sock, from, '❌ ما قدرت أجيب الشعار هسه، جرب تاني بعد شوية', msg);
     }
+}
+
+// ── كلمات أغنية مترجمة (.كلمات <أغنية>) ──
+// بيجيب كلمات الأغنية (lrclib مجاني بدون مفتاح، وبديله lyrics.ovh)
+// وبترجمها عربي كاملة — الترجمة بتتقسم مقاطع صغيرة (≤380 حرف على حدود
+// الأسطر) لأن MyMemory بيحد 500 حرف للطلب، وtranslateToAr بيجرب جوجل
+// (clients5) لو MyMemory فشل. السطر اللي ما اترجم بيفضل إنجليزي.
+async function handleSongLyrics(sock, from, msg, q) {
+    const query = (q || '').trim();
+    if (!query) { await sendText(sock, from, '🎵 *كلمات أغنية (ترجمة عربية)*\n\nاكتب اسم الأغنية والفنان.\n*مثال:* .كلمات Shape of You - Ed Sheeran', msg); return; }
+    await react(sock, msg, '🎵');
+    let track = null, artist = null, lyrics = '';
+    try {
+        const r = await axios.get(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, { ...AX, timeout: 15000 });
+        const hit = (r.data || []).find(h => (h.plainLyrics || '').trim());
+        if (hit) { track = hit.trackName; artist = hit.artistName; lyrics = hit.plainLyrics.trim(); if (artist && track.toLowerCase().startsWith(artist.toLowerCase() + ' - ')) track = track.slice(artist.length + 3); }
+    } catch {}
+    if (!lyrics && query.includes(' - ')) {
+        const [a, t] = query.split(' - ').map(s => s.trim());
+        try {
+            const r = await axios.get(`https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(t)}`, { ...AX, timeout: 15000 });
+            if ((r.data?.lyrics || '').trim()) { track = t; artist = a; lyrics = r.data.lyrics.trim(); }
+        } catch {}
+    }
+    if (!lyrics) { await sendText(sock, from, '❌ ما لقيت كلمات الأغنية دي.\nجرب تكتب اسم الأغنية والفنان — مثال: .كلمات Shape of You - Ed Sheeran', msg); return; }
+    let ar = lyrics;
+    if (!/[\u0600-\u06FF]/.test(lyrics)) {
+        const lines = lyrics.split('\n');
+        const chunks = [];
+        let cur = '';
+        for (const ln of lines) {
+            if ((cur + '\n' + ln).trim().length > 380 && cur.trim()) { chunks.push(cur.trim()); cur = ln; }
+            else cur = cur ? cur + '\n' + ln : ln;
+        }
+        if (cur.trim()) chunks.push(cur.trim());
+        const out = [];
+        for (const c of chunks) out.push(await translateToAr(c));
+        ar = out.join('\n');
+    }
+    const title = `🎵 *كلمات: ${track || query}${artist ? ` — ${artist}` : ''}*\n(ترجمة عربية)\n\n`;
+    let body = ar.trim();
+    if (body.length > 3800) body = body.slice(0, 3800).trim() + '\n… (الكلمات طويلة — دي أولها)';
+    await sendText(sock, from, title + body, msg);
 }
 
 // ── بحث جوجل (.جوجل <نص>، .بحث، .google) ──
@@ -2453,7 +2496,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     let command = (args[0] || '').toLowerCase();
     const ARABIC_COMMANDS = {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
-        'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
+        'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse','جوجل':'google','بحث':'google','google':'google',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
@@ -3408,6 +3451,7 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── جوجل (للمالك والمشرفين بس) ──
     if (command === 'google') { await handleGoogleSearch(sock, from, msg, q, isFromMe, isAdmin); return true; }
+    if (command === 'lyrics') { await handleSongLyrics(sock, from, msg, q); return true; }
 
     // ── FUN ──
     if (command === 'meme') {
