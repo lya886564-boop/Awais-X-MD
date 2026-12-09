@@ -156,6 +156,7 @@ const MENU_SECTIONS = [
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 2","مسابقة"]],
+    ["ألعاب", ["لغز","رقم","حجر"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
 ];
@@ -1211,7 +1212,8 @@ function decodeHtmlEntities(s) {
         .replace(/&amp;/g, '&');
 }
 
-// ترجمة إنجليزي → عربي (MyMemory، مجاني بدون مفتاح) — أفضل جهد، ولو فشلت يرجع النص الأصلي.
+// ترجمة إنجليزي → عربي — أفضل جهد، ولو فشلت يرجع النص الأصلي.
+// الأساسي: MyMemory (مجاني بدون مفتاح، حد يومي)، والبديل: ترجمة جوجل (clients5، بدون مفتاح).
 async function translateToAr(text) {
     const t = String(text || '').trim();
     if (!t) return t;
@@ -1220,6 +1222,14 @@ async function translateToAr(text) {
         const r = await axios.get(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(t.slice(0, 450))}&langpair=en|ar`, { ...AX, timeout: 10000 });
         const out = r.data?.responseData?.translatedText;
         if (out && !/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) return out;
+    } catch {}
+    try {
+        const r = await axios.get(`https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=ar&q=${encodeURIComponent(t.slice(0, 450))}`, { ...AX, timeout: 10000 });
+        let out = '';
+        if (Array.isArray(r.data)) {
+            out = typeof r.data[0] === 'string' ? r.data[0] : (r.data.flat(3).find(x => typeof x === 'string') || '');
+        }
+        if (out && out !== t) return out;
     } catch {}
     return t;
 }
@@ -1364,6 +1374,62 @@ async function startQuizGame(sock, from, msg) {
     }
 }
 
+const RIDDLES = [
+    { q: 'ما هو الشيء الذي كلما أخذت منه كبر؟', a: ['الحفرة'] },
+    { q: 'له أسنان ولا يعض، ما هو؟', a: ['المشط'] },
+    { q: 'ما هو الشيء الذي يصعد ولا ينزل أبداً؟', a: ['العمر'] },
+    { q: 'كلما جففت به نفسك ابتل، ما هو؟', a: ['المنشفة'] },
+    { q: 'ما الذي له عين واحدة ولا يرى؟', a: ['الإبرة'] },
+    { q: 'ما هو البيت الذي ليس له أبواب ولا نوافذ؟', a: ['البيضة'] },
+    { q: 'أنا ابن الماء، فإن تركوني في الماء مت، وإن أخرجوني منه عشت، من أنا؟', a: ['الثلج'] },
+    { q: 'ما هو الشيء الذي له رقبة بلا رأس؟', a: ['القارورة', 'الزجاجة'] },
+    { q: 'شيء كلما زاد نقص، ما هو؟', a: ['العمر'] },
+    { q: 'له أربع أرجل ولا يمشي، ما هو؟', a: ['الكرسي'] },
+    { q: 'أخت خالك وليست خالتك، من هي؟', a: ['أمك', 'امي'] },
+    { q: 'ما هو الشيء الذي يخترق الزجاج ولا يكسره؟', a: ['الضوء', 'النور'] },
+    { q: 'شيء تملكه أنت ويستخدمه غيرك أكثر منك، ما هو؟', a: ['اسمك', 'الاسم'] },
+    { q: 'ما هو الشيء الذي يمشي بلا قدمين ويدخل الأذن؟', a: ['الصوت'] },
+];
+
+async function startRiddleGame(sock, from, msg) {
+    if (activeGames.has(from)) {
+        await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على التحدي الحالي، أو اكتب .لغز ايقاف عشان توقفها', msg);
+        return;
+    }
+    await react(sock, msg, '🧩');
+    const item = RIDDLES[Math.floor(Math.random() * RIDDLES.length)];
+    const accepted = item.a.map(normalizeAnswer);
+    const game = { type: 'riddle', answer: item.a[0], accepted, timer: null };
+    game.timer = setTimeout(async () => {
+        if (!activeGames.has(from)) return;
+        activeGames.delete(from);
+        try {
+            await sock.sendMessage(from, { text: `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${game.answer}*\nالعب تاني: .لغز` });
+        } catch {}
+    }, 60000);
+    activeGames.set(from, game);
+    await sendText(sock, from, `🧩 *لغز!*\n\n❓ ${item.q}\n\n✍️ اكتب الإجابة في رسالة عادية\n⏰ عندك 60 ثانية`, msg);
+}
+
+async function startNumberGame(sock, from, msg) {
+    if (activeGames.has(from)) {
+        await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على التحدي الحالي، أو اكتب .رقم ايقاف عشان توقفها', msg);
+        return;
+    }
+    await react(sock, msg, '🎲');
+    const target = 1 + Math.floor(Math.random() * 100);
+    const game = { type: 'number', answer: String(target), target, timer: null };
+    game.timer = setTimeout(async () => {
+        if (!activeGames.has(from)) return;
+        activeGames.delete(from);
+        try {
+            await sock.sendMessage(from, { text: `⏰ انتهى الوقت!\nالرقم كان: *${game.target}*\nالعب تاني: .رقم` });
+        } catch {}
+    }, 60000);
+    activeGames.set(from, game);
+    await sendText(sock, from, `🎲 *احزر الرقم!*\n\nفكرت في رقم من 1 إلى 100...\n\n✍️ اكتب رقم في رسالة عادية، وحأقول ليك أكبر ولا أصغر\n⏰ عندك 60 ثانية`, msg);
+}
+
 // Returns true when the guess was correct (round ended with a winner).
 async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
     const game = activeGames.get(from);
@@ -1377,6 +1443,16 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         if (guess.length === 1 && letterMap[guess] !== undefined) correct = letterMap[guess] === game.correctIdx;
         else correct = guess === normalizeAnswer(game.answer);
+    } else if (game.type === 'riddle') {
+        correct = game.accepted.includes(guess);
+    } else if (game.type === 'number') {
+        const n = parseInt(guess.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10);
+        if (isNaN(n)) return false;
+        if (n === game.target) correct = true;
+        else {
+            await sendText(sock, from, n < game.target ? `🔼 الرقم أكبر من ${n} — جرب تاني!` : `🔽 الرقم أصغر من ${n} — جرب تاني!`, msg);
+            return false;
+        }
     }
     if (!correct) return false;
     endGame(from);
@@ -1428,7 +1504,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','سرقة_ملصق':'steal',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
     };
@@ -2116,7 +2192,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         } catch { await sendText(sock, from, '❌ فشل جلب الميم', msg); }
         return true;
     }
-    if (command === 'guess' || command === 'quiz') {
+    if (command === 'guess' || command === 'quiz' || command === 'riddle' || command === 'number') {
         const stopWords = ['stop', 'off', 'ايقاف', 'إيقاف', 'وقف'];
         if (stopWords.includes(q.toLowerCase()) || stopWords.includes(q)) {
             if (!activeGames.has(from)) { await sendText(sock, from, 'ℹ️ ما في لعبة شغالة هسه', msg); return true; }
@@ -2126,7 +2202,23 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (command === 'guess') await startGuessGame(sock, from, msg, q === '2' ? 'eyes' : 'full');
-        else await startQuizGame(sock, from, msg);
+        else if (command === 'quiz') await startQuizGame(sock, from, msg);
+        else if (command === 'riddle') await startRiddleGame(sock, from, msg);
+        else await startNumberGame(sock, from, msg);
+        return true;
+    }
+    if (command === 'rps') {
+        const choices = { 'حجر': '🪨 حجر', 'ورقة': '📄 ورقة', 'مقص': '✂️ مقص' };
+        const map = { 'حجر': 'حجر', 'ورقه': 'ورقة', 'مقص': 'مقص' };
+        const user = map[normalizeAnswer(q)];
+        if (!user) { await sendText(sock, from, '❌ مثال: .حجر ورقة\nالاختيارات: حجر، ورقة، مقص', msg); return true; }
+        const keys = Object.keys(choices);
+        const bot = keys[Math.floor(Math.random() * 3)];
+        let res;
+        if (user === bot) res = '🤝 تعادل!';
+        else if ((user === 'حجر' && bot === 'مقص') || (user === 'ورقة' && bot === 'حجر') || (user === 'مقص' && bot === 'ورقة')) res = '🎉 فزت عليّ!';
+        else res = '😎 فزت عليك!';
+        await sendText(sock, from, `🎮 *حجر ورقة مقص*\n\nأنت: ${choices[user]}\nأنا: ${choices[bot]}\n\n${res}`, msg);
         return true;
     }
     if (command === 'fact') {
