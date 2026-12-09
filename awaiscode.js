@@ -149,13 +149,13 @@ const MENU_SECTIONS = [
     ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
-    ["أدوات_المطور", ["استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
+    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_الاتصال","مدة_التشغيل","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز"]],
-    ["ألعاب_أنمي", ["تخمين","مسابقة"]],
+    ["ألعاب_أنمي", ["تخمين","تخمين 2","مسابقة"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
 ];
@@ -1080,8 +1080,7 @@ function isIdentityQuestion(text) {
 // jo model band/limit pe ho bot khud agle pe chala jata hai, aur jo chal gaya wo yaad rakhta hai.
 // Apna model pehle chalana ho to .env mein daalo:  GEMINI_MODEL=model-name
 const GEMINI_MODELS = [
-    'gemini-3.8-flash',
-    'gemini-3.6-flash',
+    'gemini-3-flash-preview',
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite'
 ];
@@ -1212,69 +1211,115 @@ function decodeHtmlEntities(s) {
         .replace(/&amp;/g, '&');
 }
 
+// ترجمة إنجليزي → عربي (MyMemory، مجاني بدون مفتاح) — أفضل جهد، ولو فشلت يرجع النص الأصلي.
+async function translateToAr(text) {
+    const t = String(text || '').trim();
+    if (!t) return t;
+    if (/[\u0600-\u06FF]/.test(t)) return t;
+    try {
+        const r = await axios.get(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(t.slice(0, 450))}&langpair=en|ar`, { ...AX, timeout: 10000 });
+        const out = r.data?.responseData?.translatedText;
+        if (out && !/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) return out;
+    } catch {}
+    return t;
+}
+
 function endGame(chatJid) {
     const g = activeGames.get(chatJid);
     if (g) { clearTimeout(g.timer); activeGames.delete(chatJid); }
     return g;
 }
 
-async function startGuessGame(sock, from, msg) {
+async function fetchGuessCharacter() {
+    // Jikan (MyAnimeList) مع إعادة المحاولة — مرات بيعلق أو بيحد من الطلبات.
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const page = 1 + Math.floor(Math.random() * 5);
+            const r = await axios.get(`https://api.jikan.moe/v4/top/characters?page=${page}`, { ...AX, timeout: 15000 });
+            const list = r.data?.data || [];
+            if (!list.length) throw new Error('no characters');
+            const ch = list[Math.floor(Math.random() * list.length)];
+            const imgUrl = ch.images?.jpg?.image_url || ch.images?.jpg?.large_image_url;
+            if (!imgUrl || !ch.name) throw new Error('no image');
+            let anime = '';
+            try {
+                const full = await axios.get(`https://api.jikan.moe/v4/characters/${ch.mal_id}`, { ...AX, timeout: 10000 });
+                anime = full.data?.data?.anime?.[0]?.anime?.title || '';
+            } catch {}
+            return { name: ch.name, nicknames: ch.nicknames || [], imgUrl, anime };
+        } catch (e) {
+            if (attempt < 2) await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+        }
+    }
+    // بديل: AniList GraphQL — استعلام واحد يجيب الاسم والصورة واسم الأنمي.
+    try {
+        const page = 1 + Math.floor(Math.random() * 5);
+        const query = `query { Page(page: ${page}, perPage: 25) { characters(sort: FAVOURITES_DESC) { name { full } image { large } media { nodes { title { romaji } } } } } }`;
+        const r = await axios.post('https://graphql.anilist.co', { query }, { ...AX, timeout: 15000 });
+        const list = r.data?.data?.Page?.characters || [];
+        if (!list.length) throw new Error('no characters');
+        const ch = list[Math.floor(Math.random() * list.length)];
+        const imgUrl = ch.image?.large;
+        if (!imgUrl || !ch.name?.full) throw new Error('no image');
+        return { name: ch.name.full, nicknames: [], imgUrl, anime: ch.media?.nodes?.[0]?.title?.romaji || '' };
+    } catch {}
+    return null;
+}
+
+// mode: 'full' = الصورة الكاملة (.تخمين)، 'eyes' = العيون بس (.تخمين 2)
+async function startGuessGame(sock, from, msg, mode) {
+    mode = mode === 'eyes' ? 'eyes' : 'full';
+    const againCmd = mode === 'eyes' ? '.تخمين 2' : '.تخمين';
     if (activeGames.has(from)) {
         await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على التحدي الحالي، أو اكتب .تخمين ايقاف عشان توقفها', msg);
         return;
     }
-    if (!Jimp) {
-        await sendText(sock, from, '❌ لعبة التخمين ما متاحة هسه، جرب تاني بعد شوية', msg);
+    if (mode === 'eyes' && !Jimp) {
+        await sendText(sock, from, '❌ لعبة العيون ما متاحة هسه، جرب .تخمين للصورة الكاملة', msg);
         return;
     }
-    await react(sock, msg, '👀');
+    await react(sock, msg, mode === 'eyes' ? '👀' : '🎌');
     try {
-        // Random popular character from Jikan (MyAnimeList) — free, no key
-        const page = 1 + Math.floor(Math.random() * 5);
-        const r = await axios.get(`https://api.jikan.moe/v4/top/characters?page=${page}`, { ...AX, timeout: 20000 });
-        const list = r.data?.data || [];
-        if (!list.length) throw new Error('no characters');
-        const ch = list[Math.floor(Math.random() * list.length)];
-        const imgUrl = ch.images?.jpg?.image_url || ch.images?.jpg?.large_image_url;
-        if (!imgUrl || !ch.name) throw new Error('no image');
-        // Anime title (best effort — the list endpoint does not include it)
-        let anime = '';
-        try {
-            const full = await axios.get(`https://api.jikan.moe/v4/characters/${ch.mal_id}`, { ...AX, timeout: 15000 });
-            anime = full.data?.data?.anime?.[0]?.anime?.title || '';
-        } catch {}
-        // Download the portrait and crop the eyes strip (face band ~22-40% height)
-        const imgRes = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 20000 });
+        const ch = await fetchGuessCharacter();
+        if (!ch) throw new Error('no character');
+        // تنزيل الصورة الكاملة
+        const imgRes = await axios.get(ch.imgUrl, { responseType: 'arraybuffer', timeout: 20000 });
         const fullBuf = Buffer.from(imgRes.data);
-        const img = await Jimp.read(fullBuf);
-        const W = img.bitmap.width, H = img.bitmap.height;
-        const cropW = Math.round(W * 0.80), cropH = Math.round(H * 0.18);
-        const cropBuf = await img.clone()
-            .crop({ x: Math.round(W * 0.10), y: Math.round(H * 0.22), w: cropW, h: cropH })
-            .resize({ w: 720, h: Math.max(1, Math.round(cropH * 720 / cropW)) })
-            .getBuffer('image/jpeg');
+        let showBuf = fullBuf;
+        let caption = `🎌 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟\n\n✍️ اكتب الاسم في رسالة عادية\n⏰ عندك 60 ثانية\n\n👀 عايز التحدي الأصعب؟ جرب .تخمين 2`;
+        if (mode === 'eyes') {
+            // قص شريط العيون بس (22-40% من ارتفاع الصورة)
+            const img = await Jimp.read(fullBuf);
+            const W = img.bitmap.width, H = img.bitmap.height;
+            const cropW = Math.round(W * 0.80), cropH = Math.round(H * 0.18);
+            showBuf = await img.clone()
+                .crop({ x: Math.round(W * 0.10), y: Math.round(H * 0.22), w: cropW, h: cropH })
+                .resize({ w: 720, h: Math.max(1, Math.round(cropH * 720 / cropW)) })
+                .getBuffer('image/jpeg');
+            caption = `👀 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟ دي صورة عيونها بس!\n\n✍️ اكتب الاسم في رسالة عادية\n⏰ عندك 60 ثانية\n\n🖼️ عايز الصورة الكاملة؟ جرب .تخمين`;
+        }
         const accepted = new Set([normalizeAnswer(ch.name)]);
         const first = String(ch.name).trim().split(/\s+/)[0];
         if (first && first.length >= 3) accepted.add(normalizeAnswer(first));
         for (const nick of (ch.nicknames || [])) { const n = normalizeAnswer(nick); if (n) accepted.add(n); }
-        const game = { type: 'guess', answer: ch.name, anime, accepted: [...accepted], fullBuf, timer: null };
+        const game = { type: 'guess', answer: ch.name, anime: ch.anime, accepted: [...accepted], fullBuf, timer: null };
         game.timer = setTimeout(async () => {
             if (!activeGames.has(from)) return;
             activeGames.delete(from);
             try {
                 await sock.sendMessage(from, {
                     image: game.fullBuf,
-                    caption: `⏰ انتهى الوقت! ما في زول عرفها\nالشخصية كانت: *${game.answer}*${game.anime ? `\nمن أنمي: ${game.anime}` : ''}\nالعب تاني: .تخمين`
+                    caption: `⏰ انتهى الوقت! ما في زول عرفها\nالشخصية كانت: *${game.answer}*${game.anime ? `\nمن أنمي: ${game.anime}` : ''}\nالعب تاني: ${againCmd}`
                 });
             } catch {}
         }, 60000);
         activeGames.set(from, game);
         await sock.sendMessage(from, {
-            image: cropBuf,
-            caption: `👀 *لعبة تخمين الأنمي!*\nمنو الشخصية دي؟ دي صورة عيونها بس!\n\n✍️ اكتب الاسم في رسالة عادية\n⏰ عندك 60 ثانية`
+            image: showBuf,
+            caption
         }, { quoted: msg });
     } catch (e) {
-        await sendText(sock, from, '❌ ما قدرت أبدأ اللعبة هسه (مشكلة في الاتصال)، جرب .تخمين تاني بعد شوية', msg);
+        await sendText(sock, from, `❌ ما قدرت أبدأ اللعبة هسه (مشكلة في الاتصال)، جرب ${againCmd} تاني بعد شوية`, msg);
     }
 }
 
@@ -1291,8 +1336,14 @@ async function startQuizGame(sock, from, msg) {
         const r = await axios.get('https://opentdb.com/api.php?amount=1&category=31&type=multiple', { ...AX, timeout: 15000 });
         const item = r.data?.results?.[0];
         if (!item) throw new Error('no question');
-        const correct = decodeHtmlEntities(item.correct_answer);
-        const options = [correct, ...(item.incorrect_answers || []).map(decodeHtmlEntities)];
+        const correctEn = decodeHtmlEntities(item.correct_answer);
+        const optionsEn = [correctEn, ...(item.incorrect_answers || []).map(decodeHtmlEntities)];
+        // عرب السؤال والإجابات (أفضل جهد — لو الترجمة ما اشتغلت يرجع الإنجليزي)
+        const translated = await Promise.all([decodeHtmlEntities(item.question), ...optionsEn].map(translateToAr));
+        const questionAr = translated[0];
+        const optionsAr = translated.slice(1);
+        const correct = optionsAr[0];
+        const options = [...optionsAr];
         for (let i = options.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [options[i], options[j]] = [options[j], options[i]];
@@ -1307,7 +1358,7 @@ async function startQuizGame(sock, from, msg) {
         }, 60000);
         activeGames.set(from, game);
         const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
-        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${decodeHtmlEntities(item.question)}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية`, msg);
+        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية`, msg);
     } catch (e) {
         await sendText(sock, from, '❌ ما قدرت أجيب سؤال هسه (مشكلة في الاتصال)، جرب .مسابقة تاني بعد شوية', msg);
     }
@@ -1372,7 +1423,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
         'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
-        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github',
+        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','سرقة_ملصق':'steal',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
@@ -2014,11 +2065,54 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
 
+    // ── تصفح (للمالك والمشرفين بس): بحث في النت أو جلب صفحة ──
+    if (command === 'browse') {
+        if (!(isFromMe || isAdmin)) { await sendText(sock, from, '🔒 الأمر ده للمالك والمشرفين بس', msg); return true; }
+        if (!q) { await sendText(sock, from, '❌ مثال: .تصفح لوفي\nأو: .تصفح https://example.com', msg); return true; }
+        await react(sock, msg, '🔍');
+        try {
+            if (/^https?:\/\//i.test(q)) {
+                const url = q.split(/\s+/)[0];
+                if (/localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\./i.test(url)) throw new Error('blocked');
+                const r = await axios.get(url, { ...AX, timeout: 15000, maxRedirects: 3 });
+                const htmlText = String(r.data || '');
+                const title = ((htmlText.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || url).trim().slice(0, 200);
+                const text = htmlText.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
+                    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+                    .replace(/\s+/g, ' ').trim().slice(0, 1500);
+                await sendText(sock, from, `🌐 *${title}*\n${url}\n\n${text || 'ما قدرت أقرا نص الصفحة'}`, msg);
+            } else {
+                const r = await axios.get(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, { ...AX, timeout: 15000 });
+                const htmlText = String(r.data || '');
+                const links = [...htmlText.matchAll(/href="([^"]+)" class='result-link'>([^<]+)<\/a>/g)];
+                const snips = [...htmlText.matchAll(/class='result-snippet'>([\s\S]*?)<\/td>/g)];
+                const out = [];
+                for (let i = 0; i < links.length && out.length < 5; i++) {
+                    const rawHref = links[i][1];
+                    const title = links[i][2].replace(/&amp;/g, '&').replace(/&quot;/g, '"').trim();
+                    if (/more info/i.test(title) || /duckduckgo-help/i.test(rawHref) || /ad_domain/i.test(rawHref)) continue;
+                    let href = rawHref;
+                    const m = rawHref.match(/uddg=([^&]+)/);
+                    if (m) { try { href = decodeURIComponent(m[1]); } catch {} }
+                    if (href.startsWith('//')) href = 'https:' + href;
+                    const snip = (snips[i]?.[1] || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 200);
+                    out.push(`${out.length + 1}. *${title}*\n${href}${snip ? `\n${snip}` : ''}`);
+                }
+                if (!out.length) throw new Error('no results');
+                await sendText(sock, from, `🔍 *نتائج البحث عن: ${q}*\n\n${out.join('\n\n')}`, msg);
+            }
+        } catch (e) {
+            await sendText(sock, from, '❌ ما قدرت أجيب نتائج هسه (مشكلة في الاتصال)، جرب تاني بعد شوية', msg);
+        }
+        return true;
+    }
+
     // ── FUN ──
     if (command === 'meme') {
         try {
             const r = await axios.get('https://meme-api.com/gimme', AX);
-            await sock.sendMessage(from, { image: { url: r.data.url }, caption: `😂 ${r.data.title}\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+            const titleAr = await translateToAr(r.data.title || '');
+            await sock.sendMessage(from, { image: { url: r.data.url }, caption: `😂 ${titleAr}\n${CONFIG.POWERED_BY}` }, { quoted: msg });
         } catch { await sendText(sock, from, '❌ فشل جلب الميم', msg); }
         return true;
     }
@@ -2031,21 +2125,23 @@ async function handleCommands(sock, msg, sessionChatId) {
             await sendText(sock, from, '🛑 تم إيقاف اللعبة', msg);
             return true;
         }
-        if (command === 'guess') await startGuessGame(sock, from, msg);
+        if (command === 'guess') await startGuessGame(sock, from, msg, q === '2' ? 'eyes' : 'full');
         else await startQuizGame(sock, from, msg);
         return true;
     }
     if (command === 'fact') {
         try {
             const r = await axios.get('https://uselessfacts.jsph.pl/api/v2/facts/random', AX);
-            await sendText(sock, from, `🧠 *معلومة*\n\n${r.data?.text || 'لا توجد معلومة'}`, msg);
+            const factAr = await translateToAr(r.data?.text || 'لا توجد معلومة');
+            await sendText(sock, from, `🧠 *معلومة*\n\n${factAr}`, msg);
         } catch { await sendText(sock, from, '❌ فشل', msg); }
         return true;
     }
     if (command === 'advice') {
         try {
             const r = await axios.get('https://api.adviceslip.com/advice', AX);
-            await sendText(sock, from, `💡 *نصيحة*\n\n${r.data?.slip?.advice || 'خليك إيجابي!'}`, msg);
+            const adviceAr = await translateToAr(r.data?.slip?.advice || 'خليك إيجابي!');
+            await sendText(sock, from, `💡 *نصيحة*\n\n${adviceAr}`, msg);
         } catch { await sendText(sock, from, '💡 خليك إيجابي وواصل!', msg); }
         return true;
     }
