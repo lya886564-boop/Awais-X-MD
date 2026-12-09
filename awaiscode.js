@@ -23,10 +23,51 @@ try { Jimp = require('jimp').Jimp; } catch {}
 
 const yt = require('./lib/youtube');
 const { toAudio, toSticker } = require('./lib/converter');
-const { buildSoundSticker, audioBufferToOpus, sendSoundSticker } = require('./lib/sound-sticker');
+const { buildSoundSticker, audioBufferToOpus, sendSoundSticker, injectWhatsAppExif, buildWhatsAppStickerMeta } = require('./lib/sound-sticker');
 
 // صوت محفوظ مؤقتاً لستيكر صوتي: chatJid -> { ogg, seconds, timer } (ينتهي بعد 5 دقائق)
 const pendingStickerVoice = new Map();
+
+// ── تفاعل بالستيكر (.س / .س1 / .مسح) ──
+// الملصق المستخدم + سجل الملصقات المرفقة محفوظان لكل جلسة في sessions/<id>/sticker-react.json.
+// الملصق الافتراضي هو نفس ملصق الإضافة الأصلية (بدون أي حقوق أو اسم مطوّر).
+const DEFAULT_REACT_STICKER = {
+    url: "https://mmg.whatsapp.net/o1/v/t24/f2/m239/AQMZAIJaoK7mY5ThptxpHwSVoKEzz-A6HATXianf4uBhCNji_avtoDjwwdqypdsL27QIJ9pwrZC4T7TXprgHL8sYxbbD2l5_sxEJa8bLZw?ccb=9-4&oh=01_Q5Aa6AEUkm97Kne-vC3Pqg9DShfnIHa7HPfug8_ruym38-7QqA&oe=6B240182&_nc_sid=e6ed6c&mms3=true",
+    fileSha256: "dAy0SYFJX6KALNu31o39ln2gDn+TjuYTRurAOsLgZgs=",
+    fileEncSha256: "jx6LJf0Aa7PYWgeMPEXRQd5gwk/vxbYPxIgm5MTwfKc=",
+    mediaKey: "HUVsSYaTHswy3oUSb4whMt494T+EyF7iA2zW0TLqlkI=",
+    mimetype: "image/webp",
+    height: 512,
+    width: 512,
+    directPath: "/o1/v/t24/f2/m239/AQMZAIJaoK7mY5ThptxpHwSVoKEzz-A6HATXianf4uBhCNji_avtoDjwwdqypdsL27QIJ9pwrZC4T7TXprgHL8sYxbbD2l5_sxEJa8bLZw?ccb=9-4&oh=01_Q5Aa6AEUkm97Kne-vC3Pqg9DShfnIHa7HPfug8_ruym38-7QqA&oe=6B240182&_nc_sid=e6ed6c",
+    fileLength: 11186,
+    mediaKeyTimestamp: 1794941272,
+    isAnimated: false,
+    stickerSentTs: 0,
+    isAvatar: false,
+    isAiSticker: false,
+    isLottie: false,
+    contextInfo: { mentionedJid: [] }
+};
+
+function stickerReactFile(chatId) {
+    return path.join(CONFIG.SESSIONS_DIR, String(chatId), 'sticker-react.json');
+}
+
+function loadStickerReact(chatId) {
+    try {
+        const d = JSON.parse(fs.readFileSync(stickerReactFile(chatId), 'utf-8'));
+        if (d && d.sticker) return { sticker: d.sticker, history: Array.isArray(d.history) ? d.history : [] };
+    } catch {}
+    return { sticker: DEFAULT_REACT_STICKER, history: [] };
+}
+
+function saveStickerReact(chatId, data) {
+    try {
+        fs.mkdirSync(path.dirname(stickerReactFile(chatId)), { recursive: true });
+        fs.writeFileSync(stickerReactFile(chatId), JSON.stringify(data));
+    } catch {}
+}
 
 // Per session settings store.
 // Every WhatsApp number has its OWN settings file: sessions/<id>/settings.json (so one user can never change
@@ -1949,7 +1990,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
-        'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal',
+        'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast',
@@ -1997,18 +2038,18 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── GROUP STOP / START ──
     // .تفعيل (or just typing تفعيل) turns the bot ON in this group; .ايقاف turns it OFF again.
-    // Owner (fromMe) or a group admin only. While a group is off the bot stays fully silent there.
+    // Owner (fromMe) ONLY — group admins cannot switch the bot on/off.
     const plainWord = cmdL.replace(/^[.!]+/, '').trim();
     const wantsStart = command === 'botstart' || (!hasPrefix && (plainWord === 'تفعيل' || plainWord === 'تشغيل'));
     const wantsStop = command === 'botstop' || (!hasPrefix && (plainWord === 'ايقاف' || plainWord === 'إيقاف'));
     if (isGroup && wantsStart) {
-        if (!isAdmin) return true;
+        if (!isFromMe) return true;
         if (!activeGroups.includes(from)) { activeGroups.push(from); setSessionSetting(sessionChatId, 'activeGroups', activeGroups); }
         await sendText(sock, from, '✅ تم تفعيل البوت في هذه المجموعة.\nللإيقاف اكتب: .ايقاف', msg);
         return true;
     }
     if (isGroup && wantsStop) {
-        if (!isAdmin) return true;
+        if (!isFromMe) return true;
         const gi = activeGroups.indexOf(from);
         if (gi >= 0) { activeGroups.splice(gi, 1); setSessionSetting(sessionChatId, 'activeGroups', activeGroups); }
         await sendText(sock, from, '🔒 تم إيقاف البوت في هذه المجموعة.\nللتفعيل من جديد اكتب: .تفعيل', msg);
@@ -2021,7 +2062,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     // owner's own phone arrive as fromMe). Strangers who message the number can use normal commands (.menu, .play ...)
     // but cannot switch features on/off, change the banner, or enable auto-kick.
     const OWNER_ONLY = ['autoreacts', 'autotyping', 'autorecording', 'statusseen', 'statusreact', 'antidelete', 'antiedit',
-        'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner'];
+        'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner', 'stickerreact', 'stickerreactset', 'stickerreactdel'];
     if (command && OWNER_ONLY.includes(command) && !isFromMe) {
         await sendText(sock, from, '🔒 مالك هذا البوت فقط يمكنه استخدام هذا الأمر.', msg);
         return true;
@@ -2669,6 +2710,113 @@ async function handleCommands(sock, msg, sessionChatId) {
         }
         return true;
     }
+    // ── تفاعل بالستيكر (.س / .س1 / .مسح) — للمالك فقط ──
+    // .س <عدد>: يرفق الملصق المحفوظ برسالة تردّ عليها (افتراضي 3، الحد 10).
+    // .س1: ردّ على ملصق لتغيير الملصق المحفوظ (تُمسح حقوقه القديمة).
+    // .مسح <عدد>: يحذف الملصقات المرفقة (كلها أو آخر عدد، أو ملصقات رسالة تردّ عليها).
+    // ملحوظة: التفاعل التلقائي على كل رسائل المالك (handler.before في الإضافة الأصلية) غير مضاف،
+    // لأن البوت لا يفرّق بين رسائله هو ورسائل المالك من الهاتف، فكان سيلصق ملصقاً على كل ردّ من ردوده.
+    if (command === 'stickerreact' || command === 'stickerreactset' || command === 'stickerreactdel') {
+        const context = msg.message?.extendedTextMessage?.contextInfo
+            || msg.message?.imageMessage?.contextInfo
+            || msg.message?.videoMessage?.contextInfo
+            || msg.message?.audioMessage?.contextInfo;
+        const stanzaId = context?.stanzaId || null;
+        const jidNorm = require('@whiskeysockets/baileys').jidNormalizedUser;
+
+        if (command === 'stickerreact') {
+            if (!stanzaId) { await sendText(sock, from, '❌ ردّ على رسالة أولاً.\nمثال: .س 5', msg); return true; }
+            // مفتاح الرسالة المستهدفة: من الكاش إن وُجد (يعطي fromMe الصحيح)، وإلا من contextInfo.
+            const cached = getCachedMessage(sessionChatId, from, stanzaId);
+            let targetKey;
+            if (cached && cached.key) {
+                targetKey = { remoteJid: from, fromMe: !!cached.key.fromMe, id: cached.key.id };
+                if (cached.key.participant) targetKey.participant = cached.key.participant;
+            } else {
+                targetKey = { remoteJid: from, fromMe: false, id: stanzaId };
+                if (context?.participant) {
+                    targetKey.participant = context.participant;
+                    const botJid = sock.user?.id ? jidNorm(sock.user.id) : '';
+                    if (botJid && jidNorm(context.participant) === botJid) targetKey.fromMe = true;
+                }
+            }
+            let count = parseInt(q);
+            if (isNaN(count) || count < 1) count = 3;
+            if (count > 10) count = 10;
+            const data = loadStickerReact(sessionChatId);
+            for (let i = 0; i < count; i++) {
+                try {
+                    const sent = await sock.relayMessage(from, {
+                        messageContextInfo: {
+                            messageAssociation: { associationType: 11, parentMessageKey: targetKey }
+                        },
+                        stickerMessage: data.sticker
+                    }, {});
+                    const sentId = typeof sent === 'string' ? sent : sent?.id || sent?.key?.id;
+                    if (sentId) data.history.push({ id: sentId, chat: from, parentId: stanzaId, time: Date.now() });
+                } catch (e) { console.log('Sticker react error:', e.message); }
+            }
+            saveStickerReact(sessionChatId, data);
+            return true;
+        }
+
+        if (command === 'stickerreactset') {
+            const quoted = context?.quotedMessage;
+            const quotedMedia = quoted?.viewOnceMessage?.message || quoted?.viewOnceMessageV2?.message || quoted;
+            const qType = quotedMedia ? Object.keys(quotedMedia)[0] : null;
+            if (qType !== 'stickerMessage') { await sendText(sock, from, '❌ ردّ على ملصق أولاً.\nمثال: .س1', msg); return true; }
+            try {
+                const dlOpts = { logger: require('pino')({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage };
+                const buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(
+                    { message: quotedMedia, key: { remoteJid: from, id: stanzaId || msg.key.id } },
+                    'buffer', {}, dlOpts).catch(() => null);
+                if (!buffer) throw new Error('download failed');
+                // امسح حقوق الملصق القديم: أعد كتابة الـ EXIF باسم وناشر فارغين.
+                let clean = buffer;
+                try { clean = injectWhatsAppExif(buffer, buildWhatsAppStickerMeta({ packName: '', publisher: '', emojis: [] })); } catch {}
+                const media = await require('@whiskeysockets/baileys').prepareWAMessageMedia(
+                    { sticker: clean }, { upload: sock.waUploadToServer });
+                if (media && media.stickerMessage) {
+                    const data = loadStickerReact(sessionChatId);
+                    data.sticker = media.stickerMessage;
+                    saveStickerReact(sessionChatId, data);
+                    await sendText(sock, from, '✅ تم تحديث الملصق بنجاح.', msg);
+                } else {
+                    throw new Error('no stickerMessage');
+                }
+            } catch (e) {
+                console.log('Sticker react set error:', e.message);
+                await sendText(sock, from, '❌ فشل تحديث الملصق، جرّب ملصق تاني.', msg);
+            }
+            return true;
+        }
+
+        // stickerreactdel (.مسح)
+        const data = loadStickerReact(sessionChatId);
+        let history = data.history.filter(x => x.chat === from);
+        if (stanzaId) {
+            history = history.filter(x => x.parentId === stanzaId || x.id === stanzaId);
+            if (!history.length) { await sendText(sock, from, '❌ لا توجد ملصقات على هذه الرسالة لحذفها.', msg); return true; }
+        } else if (!history.length) {
+            await sendText(sock, from, '❌ لا توجد ملصقات محفوظة لحذفها في هذه المحادثة.', msg); return true;
+        }
+        let count = parseInt(q);
+        const toDelete = (isNaN(count) || count < 1) ? history : history.slice(-count);
+        let deleted = 0;
+        for (const item of toDelete) {
+            try {
+                await sock.sendMessage(from, {
+                    delete: { id: item.id, remoteJid: from, fromMe: true, participant: sock.user?.id }
+                });
+                deleted++;
+            } catch {}
+        }
+        data.history = data.history.filter(x => x.chat !== from || !toDelete.find(d => d.id === x.id));
+        saveStickerReact(sessionChatId, data);
+        if (deleted === 0) { await sendText(sock, from, '❌ تعذّر حذف الملصقات، قد يكون الوقت قد انتهى.', msg); return true; }
+        await sendText(sock, from, `✅ تم حذف ${deleted} ملصق${stanzaId ? ' من هذه الرسالة' : ''}.`, msg);
+        return true;
+    }
     if (command === 'steal') {
         await sendText(sock, from, '🥷 ردّ على ملصق بالأمر .steal لأخذه.', msg); return true;
     }
@@ -2965,10 +3113,10 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── AI & MORE (Gemini) ──
     if (command === 'gpt' || command === 'ai' || command === 'gemini' || command === 'ask') {
-        // .ai تفعيل / .ai ايقاف — always-on AI for THIS chat (owner or group admin only)
+        // .ai تفعيل / .ai ايقاف — always-on AI for THIS chat (owner only)
         const aiWord = (q || '').trim().toLowerCase();
         if (['تفعيل', 'تشغيل', 'on', 'ايقاف', 'إيقاف', 'تعطيل', 'off'].includes(aiWord)) {
-            if (isGroup && !isAdmin) return true;
+            if (isGroup && !isFromMe) return true;
             if (!isGroup && !isFromMe) return true;
             const turnOn = aiWord === 'تفعيل' || aiWord === 'تشغيل' || aiWord === 'on';
             const ai = aiChats.indexOf(from);

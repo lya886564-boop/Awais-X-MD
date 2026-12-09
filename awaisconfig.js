@@ -58,7 +58,7 @@ function loadConfig() {
     try {
         return JSON.parse(fs.readFileSync(CONFIG.CONFIG_JSON, 'utf8'));
     } catch {
-        return { BOT_IMG: '', MENU_SONG: 'awais/awais_audio.mp3', autoreacts: true, autotyping: true, autorecording: false };
+        return { BOT_IMG: '', MENU_SONG: 'awais/awais_audio.mp3', autoreacts: false, autotyping: true, autorecording: false };
     }
 }
 
