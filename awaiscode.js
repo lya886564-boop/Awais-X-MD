@@ -606,7 +606,44 @@ async function handlePhoneLookup(sock, from, msg, q) {
     if (carrier) out += `الشركة: ${carrier}\n`;
     if (type) out += `النوع: ${type}\n`;
     out += `الصلاحية: ${valid ? '✅ صيغة صحيحة' : '❌ الصيغة غير صحيحة أو ناقصة'}\n`;
-    out += `\nℹ️ الاسم والجنس ما بيتعرفوا من الرقم نفسه — الاسم محتاج Truecaller (حساب/مفتاح)، والجنس ما في خدمة بتطلعه من رقم.`;
+    // ── واتساب: هل الرقم مسجل؟ + الحالة (About) + الصورة ──
+    if (valid && cc) {
+        const jid = cc + national + '@s.whatsapp.net';
+        try {
+            const res = await sock.onWhatsApp(jid);
+            const exists = res && res[0] && res[0].exists;
+            out += `\n💬 *واتساب:* ${exists ? '✅ الرقم مسجل في واتساب' : '❌ الرقم غير مسجل في واتساب'}\n`;
+            if (exists) {
+                try {
+                    const st = await sock.fetchStatus(jid);
+                    if (st && st.status) out += `📝 الحالة: ${String(st.status).slice(0, 200)}\n`;
+                } catch {}
+                try {
+                    const pp = await sock.profilePictureUrl(jid, 'image');
+                    if (pp) out += `🖼️ الصورة: ${pp}\n`;
+                } catch {}
+            }
+        } catch {}
+    }
+    // ── بحث في النت عن الرقم (تقارير إزعاج/احتيال أو صفحات مرتبطة) ──
+    try {
+        const r = await axios.get(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent('"' + intl + '"')}`, { ...AX, timeout: 10000 });
+        const htmlText = String(r.data || '');
+        const links = [...htmlText.matchAll(/href="([^"]+)" class='result-link'>([^<]+)<\/a>/g)];
+        const hits = [];
+        for (let i = 0; i < links.length && hits.length < 3; i++) {
+            const title = links[i][2].replace(/&amp;/g, '&').replace(/&quot;/g, '"').trim();
+            if (/more info/i.test(title) || /duckduckgo-help/i.test(links[i][1])) continue;
+            let href = links[i][1];
+            const m2 = href.match(/uddg=([^&]+)/);
+            if (m2) { try { href = decodeURIComponent(m2[1]); } catch {} }
+            if (href.startsWith('//')) href = 'https:' + href;
+            hits.push(`• ${title}\n  ${href}`);
+        }
+        if (hits.length) out += `\n🔍 *من النت:*\n${hits.join('\n')}\n`;
+        else out += `\n🔍 *من النت:* ما لقيت أي صفحة مرتبطة بالرقم.\n`;
+    } catch {}
+    out += `\nℹ️ الاسم الحقيقي ما بيظهر إلا لو كان في الحالة/الصورة، أو عبر Truecaller (حساب/مفتاح). الجنس ما في خدمة بتطلعه من رقم. فيسبوك وتيليجرام وإنستغرام ما بيسمحوا بالبحث برقم الهاتف بدون تسجيل دخول.`;
     await sendText(sock, from, out, msg);
 }
 
