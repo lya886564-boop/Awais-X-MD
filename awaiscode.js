@@ -154,8 +154,8 @@ const MENU_SECTIONS = [
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
-    ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز"]],
-    ["ألعاب_أنمي", ["تخمين","تخمين 2","مسابقة"]],
+    ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
+    ["ألعاب_أنمي", ["تخمين","تخمين 2","مسابقة","اسئلة_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
@@ -285,6 +285,23 @@ async function songDownload(sock, from, msg, query, mode) {
     }
 }
 
+const VIDEO_QUALITY_WORDS = {
+    low: ['منخفضة', 'منخفض', 'low', '360', '240', '360p', '240p'],
+    medium: ['متوسطة', 'متوسط', 'medium', '1080', '1080p', '720', '720p'],
+    high: ['عالية', 'عالي', 'high', '2k', '1440', '1440p', '2160', '2160p', '4k']
+};
+const VIDEO_QUALITY_LABEL = { low: '360p', medium: '1080p', high: '1440p (2K)' };
+
+// Last word of the query may be a quality: .فيديو <بحث/رابط> <منخفضة|1080|2k>
+function parseVideoQuality(q) {
+    const parts = String(q || '').trim().split(/\s+/).filter(Boolean);
+    const last = (parts[parts.length - 1] || '').toLowerCase();
+    for (const [key, words] of Object.entries(VIDEO_QUALITY_WORDS)) {
+        if (words.includes(last)) return { query: parts.slice(0, -1).join(' ').trim(), quality: key };
+    }
+    return { query: String(q || '').trim(), quality: 'low' };
+}
+
 async function ytVideoDownload(sock, from, msg, query, mode) {
     if (ytActive >= CONFIG.YT_MAX_ACTIVE) {
         await sendText(sock, from, '⏳ البوت مشغول حالياً، حاول مرة أخرى بعد قليل.', msg);
@@ -293,7 +310,8 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
     ytActive++;
     try {
         await react(sock, msg, '🎬');
-        const info = await ytResolve(sock, from, msg, query, mode, 'video');
+        const { query: cleanQ, quality } = parseVideoQuality(query);
+        const info = await ytResolve(sock, from, msg, cleanQ, mode, 'video');
         if (!info) return;
 
         if (info.seconds && info.seconds > yt.LIMITS.maxVideoSeconds) {
@@ -301,8 +319,8 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
             return;
         }
 
-        await sendText(sock, from, `📥 جارٍ تحميل الفيديو...\n*${info.title || 'فيديو'}*`, msg);
-        const res = await yt.download('video', info.url, ytLog);
+        await sendText(sock, from, `📥 جارٍ تحميل الفيديو (جودة ${VIDEO_QUALITY_LABEL[quality]})...\n*${info.title || 'فيديو'}*`, msg);
+        const res = await yt.download('video', info.url, ytLog, quality);
         if (!res || !res.ok || !res.buffer) {
             console.log('[YT] video fail:', ((res && res.errors) || []).join(' | '));
             await sendText(sock, from, '❌ فشل التحميل! جرّبنا كل المصادر، حاول مرة أخرى بعد قليل.', msg);
@@ -310,7 +328,7 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
         }
 
         const title = res.title || info.title || 'video';
-        const cap = `✅ *${title}*\n${CONFIG.POWERED_BY}`;
+        const cap = `✅ *${title}*\n🎬 الجودة: ${res.qualityLabel || VIDEO_QUALITY_LABEL[quality]}\n${CONFIG.POWERED_BY}`;
         const fileName = `${safeFileName(title, 'video')}.mp4`;
         if (res.buffer.length > yt.LIMITS.videoInlineMaxBytes) {
             // Badi video inline fail ho jati hai -> document bana ke bhejo
@@ -1430,12 +1448,103 @@ async function startNumberGame(sock, from, msg) {
     await sendText(sock, from, `🎲 *احزر الرقم!*\n\nفكرت في رقم من 1 إلى 100...\n\n✍️ اكتب رقم في رسالة عادية، وحأقول ليك أكبر ولا أصغر\n⏰ عندك 60 ثانية`, msg);
 }
 
+const QUIZ_ROUND_TOTAL = 5;
+const QUIZ_ROUND_SECONDS = 30;
+
+async function startQuizRoundGame(sock, from, msg) {
+    if (activeGames.has(from)) {
+        await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على التحدي الحالي، أو اكتب .اسئلة_انمي ايقاف عشان توقفها', msg);
+        return;
+    }
+    await react(sock, msg, '🎌');
+    try {
+        // 5 anime questions from Open Trivia DB (category 31) — free, no key
+        const r = await axios.get(`https://opentdb.com/api.php?amount=${QUIZ_ROUND_TOTAL}&category=31&type=multiple`, { ...AX, timeout: 15000 });
+        const items = r.data?.results || [];
+        if (items.length < QUIZ_ROUND_TOTAL) throw new Error('no questions');
+        // عرب الأسئلة والإجابات (أفضل جهد — لو الترجمة ما اشتغلت يرجع الإنجليزي)
+        const questions = [];
+        for (const item of items) {
+            const correctEn = decodeHtmlEntities(item.correct_answer);
+            const optionsEn = [correctEn, ...(item.incorrect_answers || []).map(decodeHtmlEntities)];
+            const translated = await Promise.all([decodeHtmlEntities(item.question), ...optionsEn].map(translateToAr));
+            const options = translated.slice(1);
+            for (let i = options.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [options[i], options[j]] = [options[j], options[i]];
+            }
+            questions.push({ question: translated[0], options, correctIdx: options.indexOf(translated[1]), answer: translated[1] });
+        }
+        const game = { type: 'quizround', questions, idx: -1, scores: {}, timer: null, advancing: false };
+        activeGames.set(from, game);
+        await advanceQuizRound(sock, from, msg);
+    } catch (e) {
+        await sendText(sock, from, '❌ ما قدرت أجيب أسئلة هسه (مشكلة في الاتصال)، جرب .اسئلة_انمي تاني بعد شوية', msg);
+    }
+}
+
+async function advanceQuizRound(sock, from, msg) {
+    const game = activeGames.get(from);
+    if (!game || game.type !== 'quizround') return;
+    if (game.timer) { clearTimeout(game.timer); game.timer = null; }
+    game.idx++;
+    if (game.idx >= game.questions.length) {
+        const entries = Object.entries(game.scores);
+        endGame(from);
+        if (!entries.length) {
+            await sendText(sock, from, '🏁 انتهت جولة أسئلة الأنمي! ما في زول جاوب صح.', msg);
+            return;
+        }
+        entries.sort((a, b) => b[1] - a[1]);
+        const lines = entries.map(([jid, pts], i) => `${i + 1}. @${jid.split('@')[0]} — ${pts} نقطة`).join('\n');
+        await sock.sendMessage(from, {
+            text: `🏁 *انتهت جولة أسئلة الأنمي!*\n\n${lines}\n\n🎉 الفائز: @${entries[0][0].split('@')[0]}!`,
+            mentions: entries.map(([jid]) => jid)
+        });
+        return;
+    }
+    const q = game.questions[game.idx];
+    const optsText = q.options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
+    await sendText(sock, from, `🎌 *أسئلة أنمي (${game.idx + 1}/${QUIZ_ROUND_TOTAL})*\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_ROUND_SECONDS} ثانية`, msg);
+    game.advancing = false;
+    game.timer = setTimeout(async () => {
+        const g = activeGames.get(from);
+        if (!g || g.type !== 'quizround' || g.advancing) return;
+        g.advancing = true;
+        try {
+            await sendText(sock, from, `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${QUIZ_LETTERS[g.questions[g.idx].correctIdx]}) ${g.questions[g.idx].answer}*`, msg);
+        } catch {}
+        await advanceQuizRound(sock, from, msg);
+    }, QUIZ_ROUND_SECONDS * 1000);
+}
+
 // Returns true when the guess was correct (round ended with a winner).
 async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
     const game = activeGames.get(from);
     if (!game) return false;
     const guess = normalizeAnswer(rawText);
     if (!guess) return false;
+    // جولة أسئلة الأنمي: كل إجابة صحيحة = نقطة، والجولة بتكمل للسؤال البعدو.
+    if (game.type === 'quizround') {
+        if (game.advancing) return true;
+        const q = game.questions[game.idx];
+        if (!q) return false;
+        const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
+        let ok = false;
+        if (guess.length === 1 && letterMap[guess] !== undefined) ok = letterMap[guess] === q.correctIdx;
+        else ok = guess === normalizeAnswer(q.answer);
+        if (!ok) return false;
+        game.advancing = true;
+        game.scores[sender] = (game.scores[sender] || 0) + 1;
+        try {
+            await sock.sendMessage(from, {
+                text: `✅ صح يا @${senderN}! (+1 نقطة — مجموعك: ${game.scores[sender]})\nالإجابة: *${q.answer}*`,
+                mentions: [sender]
+            });
+        } catch {}
+        await advanceQuizRound(sock, from, msg);
+        return true;
+    }
     let correct = false;
     if (game.type === 'guess') {
         correct = game.accepted.includes(guess);
@@ -1504,7 +1613,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','سرقة_ملصق':'steal',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
     };
@@ -2192,7 +2301,31 @@ async function handleCommands(sock, msg, sessionChatId) {
         } catch { await sendText(sock, from, '❌ فشل جلب الميم', msg); }
         return true;
     }
-    if (command === 'guess' || command === 'quiz' || command === 'riddle' || command === 'number') {
+    // ستيكر صوت: البوت بينطق النص وبيرسله رسالة صوتية (Google TTS، مجاني بدون مفتاح)
+    if (command === 'tts') {
+        if (!q) { await sendText(sock, from, '❌ مثال: .صوت مرحبا كيف حالك', msg); return true; }
+        try {
+            const text = q.slice(0, 600);
+            const words = text.split(/\s+/);
+            const chunks = [];
+            let cur = '';
+            for (const w of words) {
+                if ((cur + ' ' + w).trim().length > 180) { if (cur) chunks.push(cur); cur = w; }
+                else cur = (cur + ' ' + w).trim();
+            }
+            if (cur) chunks.push(cur);
+            const bufs = [];
+            for (const c of chunks) {
+                const r = await axios.get(`https://translate.googleapis.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(c)}&tl=ar&client=tw-ob`, { ...AX, responseType: 'arraybuffer', timeout: 15000 });
+                const b = Buffer.from(r.data);
+                if (b.length > 1000) bufs.push(b);
+            }
+            if (!bufs.length) throw new Error('no audio');
+            await sock.sendMessage(from, { audio: Buffer.concat(bufs), mimetype: 'audio/mpeg', ptt: true }, { quoted: msg });
+        } catch { await sendText(sock, from, '❌ ما قدرت أنطق النص هسه، جرب تاني بعد شوية', msg); }
+        return true;
+    }
+    if (command === 'guess' || command === 'quiz' || command === 'riddle' || command === 'number' || command === 'quizround') {
         const stopWords = ['stop', 'off', 'ايقاف', 'إيقاف', 'وقف'];
         if (stopWords.includes(q.toLowerCase()) || stopWords.includes(q)) {
             if (!activeGames.has(from)) { await sendText(sock, from, 'ℹ️ ما في لعبة شغالة هسه', msg); return true; }
@@ -2204,6 +2337,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         if (command === 'guess') await startGuessGame(sock, from, msg, q === '2' ? 'eyes' : 'full');
         else if (command === 'quiz') await startQuizGame(sock, from, msg);
         else if (command === 'riddle') await startRiddleGame(sock, from, msg);
+        else if (command === 'quizround') await startQuizRoundGame(sock, from, msg);
         else await startNumberGame(sock, from, msg);
         return true;
     }
