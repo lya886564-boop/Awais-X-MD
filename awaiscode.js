@@ -3300,18 +3300,48 @@ async function handleCommands(sock, msg, sessionChatId) {
         await sendText(sock, from, '😀 مثال: .emojimix 😀+🔥\n(الميزة تحتاج واجهة خلط الرموز)', msg); return true;
     }
 
+// ── خلفيات حسب الاختيار (Wallhaven + Openverse) ──
+async function handleWallpaper(sock, from, msg, q) {
+    const query = (q || '').trim();
+    // بدون اسم: خلفية عشوائية زي قبل
+    if (!query) {
+        try {
+            await sock.sendMessage(from, { image: { url: `https://picsum.photos/1080/1920?random=${Date.now()}` }, caption: `🖼️ خلفية\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+        } catch { await sendText(sock, from, '❌ فشل', msg); }
+        return;
+    }
+    const qEn = await translateToEn(query);
+    let imgUrl = null;
+    // Wallhaven — مكتبة خلفيات مجانية بدون مفتاح
+    try {
+        const r = await axios.get(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(qEn)}&categories=111&purity=100&sorting=relevance&order=desc&page=1`, { ...AX, timeout: 12000 });
+        const list = (r.data && r.data.data) || [];
+        if (list.length) imgUrl = list[Math.floor(Math.random() * Math.min(list.length, 10))].path;
+    } catch {}
+    // بديل: Openverse (صور حرة)
+    if (!imgUrl) {
+        try {
+            const r = await axios.get(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(qEn)}&page_size=10&license_type=commercial`, { ...AX, timeout: 12000, headers: { ...AX.headers, 'User-Agent': 'AwaisXMD-Bot/2.1' } });
+            const list = (r.data && r.data.results) || [];
+            if (list.length) imgUrl = list[Math.floor(Math.random() * list.length)].url;
+        } catch {}
+    }
+    if (!imgUrl) {
+        await sendText(sock, from, `❌ ما لقيت خلفية لـ "${query}"، جرّب اسم تاني (مثال: .خلفية ميسي)`, msg);
+        return;
+    }
+    try {
+        await sock.sendMessage(from, { image: { url: imgUrl }, caption: `🖼️ خلفية: ${query}\n${CONFIG.POWERED_BY}` }, { quoted: msg });
+    } catch { await sendText(sock, from, '❌ فشل إرسال الصورة، جرّب تاني', msg); }
+}
+
     // ── DPZ + MORE ──
     if (command === 'boydp') { await handleDpz(sock, from, msg, 'boy'); return true; }
     if (command === 'girldp') { await handleDpz(sock, from, msg, 'girl'); return true; }
     if (command === 'coupledp') { await handleDpz(sock, from, msg, 'couple'); return true; }
     if (command === 'animedp') { await handleDpz(sock, from, msg, 'anime'); return true; }
     if (command === 'randomdp') { await handleDpz(sock, from, msg, 'random'); return true; }
-    if (command === 'wallpaper') {
-        try {
-            await sock.sendMessage(from, { image: { url: `https://picsum.photos/1080/1920?random=${Date.now()}` }, caption: `🖼️ خلفية\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-        } catch { await sendText(sock, from, '❌ فشل', msg); }
-        return true;
-    }
+    if (command === 'wallpaper') { await handleWallpaper(sock, from, msg, q); return true; }
     if (command === 'cat') {
         try {
             const r = await axios.get('https://api.thecatapi.com/v1/images/search', AX);
