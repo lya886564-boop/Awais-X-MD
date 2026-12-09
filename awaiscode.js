@@ -203,7 +203,7 @@ const MENU_SECTIONS = [
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر","بنك","المتصدرين","مسخرة"]],
-    ["رياضة", ["مباريات","ترتيب_الدوري","جدول"]],
+    ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
 ];
@@ -676,6 +676,16 @@ const AR_TEAMS = {
     'Al Hilal': 'الهلال', 'Al Nassr': 'النصر', 'Al Ittihad': 'الاتحاد', 'Al Ahli': 'الأهلي', 'Al Ettifaq': 'الاتفاق', 'Al Shabab': 'الشباب',
     'Al Ahly': 'الأهلي', 'Zamalek': 'الزمالك', 'Pyramids FC': 'بيراميدز',
     'Wydad AC': 'الوداد', 'Raja Casablanca': 'الرجاء', 'Espérance de Tunis': 'الترجي',
+    'Bournemouth': 'بورنموث', 'AFC Bournemouth': 'بورنموث', 'Hull': 'هال سيتي', 'Hull City': 'هال سيتي', 'Southampton': 'ساوثهامبتون', 'Sheffield United': 'شيفيلد يونايتد', 'Norwich City': 'نورويتش', 'Watford': 'واتفورد', 'Middlesbrough': 'ميدلزبره', 'West Bromwich Albion': 'وست بروميتش', 'Coventry City': 'كوفنتري', 'Bristol City': 'بريستول سيتي',
+    'Real Valladolid': 'بلد الوليد', 'Las Palmas': 'لاس بالماس', 'Alavés': 'ألافيس', 'Deportivo Alavés': 'ألافيس', 'Rayo Vallecano': 'رايو فايكانو', 'Girona': 'جيرونا', 'Real Oviedo': 'ريال أوفييدو', 'Elche': 'إلتشي', 'Levante': 'ليفانتي', 'Leganés': 'ليغانيس',
+    'Bologna': 'بولونيا', 'Torino': 'تورينو', 'Udinese': 'أودينيزي', 'Genoa': 'جنوى', 'Verona': 'فيرونا', 'Hellas Verona': 'فيرونا', 'Como': 'كومو', 'Parma': 'بارما', 'Lecce': 'ليتشي', 'Sassuolo': 'ساسولو', 'Cagliari': 'كالياري', 'Pisa': 'بيزا', 'Empoli': 'إمبولي', 'Venezia': 'فينيزيا', 'Monza': 'مونزا',
+    'VfL Wolfsburg': 'فولفسبورغ', 'Wolfsburg': 'فولفسبورغ', 'VfB Stuttgart': 'شتوتغارت', 'Stuttgart': 'شتوتغارت', 'TSG Hoffenheim': 'هوفنهايم', 'Hoffenheim': 'هوفنهايم', 'Werder Bremen': 'فيردر بريمن', 'FC Augsburg': 'أوغسبورغ', 'Augsburg': 'أوغسبورغ', 'SC Freiburg': 'فرايبورغ', 'Freiburg': 'فرايبورغ', 'Mainz 05': 'ماينز', 'Mainz': 'ماينز', 'Borussia Mönchengladbach': 'بوروسيا مونشنغلادباخ', "Borussia M'gladbach": 'بوروسيا مونشنغلادباخ', 'Union Berlin': 'يونيون برلين', 'FC St. Pauli': 'سانت باولي', 'St. Pauli': 'سانت باولي', 'FC Heidenheim': 'هايدنهايم', 'Heidenheim': 'هايدنهايم', 'Hamburger SV': 'هامبورغ', 'Hamburg': 'هامبورغ', '1. FC Köln': 'كولن', 'Köln': 'كولن', 'Cologne': 'كولن',
+    'RC Lens': 'لانس', 'Lens': 'لانس', 'OGC Nice': 'نيس', 'Nice': 'نيس', 'Stade Rennais': 'رين', 'Rennes': 'رين', 'Strasbourg': 'ستراسبورغ', 'RC Strasbourg': 'ستراسبورغ', 'Toulouse': 'تولوز', 'FC Nantes': 'نانت', 'Nantes': 'نانت', 'Stade Brestois': 'بريست', 'Brest': 'بريست', 'Auxerre': 'أوكسير', 'Angers': 'أنجيه', 'Le Havre': 'لوهافر', 'Metz': 'ميتز', 'Paris FC': 'باريس إف سي', 'Saint-Étienne': 'سانت إتيان',
+    'AZ Alkmaar': 'ألكمار', 'AZ': 'ألكمار', 'FC Utrecht': 'أوتريخت', 'Utrecht': 'أوتريخت', 'FC Twente': 'تفينتي', 'Twente': 'تفينتي', 'Sparta Rotterdam': 'سبارتا روتردام', 'SC Heerenveen': 'هيرنفين', 'Heerenveen': 'هيرنفين', 'NEC Nijmegen': 'نيميخن', 'Go Ahead Eagles': 'غو أهيد إيغلز', 'FC Groningen': 'غرونينغن', 'Groningen': 'غرونينغن', 'PEC Zwolle': 'زفوله', 'Fortuna Sittard': 'فورتونا سيتارد',
+    'SC Braga': 'براغا', 'Braga': 'براغا', 'Vitória Guimarães': 'فيتوريا غيماريش', 'Vitória SC': 'فيتوريا غيماريش', 'Boavista': 'بوافيستا', 'FC Famalicão': 'فاماليكاو', 'Famalicão': 'فاماليكاو', 'Estoril Praia': 'إستوريل', 'Estoril': 'إستوريل', 'Gil Vicente': 'جيل فيسنتي', 'Moreirense': 'موريرينسي', 'Santa Clara': 'سانتا كلارا', 'Nacional': 'ناسيونال', 'FC Arouca': 'أروكا', 'Arouca': 'أروكا', 'Rio Ave': 'ريو آفي',
+    'Trabzonspor': 'طرابزون سبور', 'Başakşehir': 'باشاك شهير', 'İstanbul Başakşehir': 'باشاك شهير', 'Samsunspor': 'سامسون سبور', 'Antalyaspor': 'أنطاليا سبور', 'Konyaspor': 'قونيا سبور', 'Sivasspor': 'سيفاس سبور', 'Çaykur Rizespor': 'ريزا سبور', 'Rizespor': 'ريزا سبور', 'Gaziantep FK': 'غازي عنتاب', 'Gaziantep': 'غازي عنتاب', 'Kayserispor': 'قيصري سبور', 'Alanyaspor': 'ألانيا سبور',
+    'Shakhtar Donetsk': 'شاختار', 'Dinamo Zagreb': 'دينامو زغرب', 'Red Star Belgrade': 'النجم الأحمر', 'Crvena Zvezda': 'النجم الأحمر', 'Young Boys': 'يونغ بويز', 'BSC Young Boys': 'يونغ بويز', 'Club Brugge': 'كلوب بروج', 'Slovan Bratislava': 'سلوفان براتيسلافا', 'Sparta Prague': 'سبارتا براغ', 'Sturm Graz': 'شتورم غراتس', 'Salzburg': 'سالزبورغ', 'RB Salzburg': 'سالزبورغ', 'Qarabag': 'قره باغ', 'Qarabağ': 'قره باغ', 'Bodø/Glimt': 'بودو غليمت', 'Union Saint-Gilloise': 'يونيون سانت جيلواز',
+    'PAOK': 'باوك', 'Olympiacos': 'أولمبياكوس', 'Panathinaikos': 'باناثينايكوس', 'FCSB': 'ستيوا بوخارست', 'Ferencváros': 'فرينتسفاروش', 'Ludogorets': 'لودوغوريتس', 'Midtjylland': 'ميتييلاند',
 };
 function arTeam(name, shortName) {
     return AR_TEAMS[name] || AR_TEAMS[shortName] || shortName || name;
@@ -690,14 +700,20 @@ function dateStrCAT(iso) {
     try { return new Date(iso).toLocaleDateString('ar-EG', { timeZone: 'Africa/Khartoum', weekday: 'long', day: 'numeric', month: 'long' }); } catch { return ''; }
 }
 // سطر واحد مرتب لمباراة (بدون اسم الدوري — الدوري بيكون عنوان المجموعة).
-// جارية: 🔴 65'  ليفربول 2 - 0 تشيلسي | قادمة: ⏰ 21:00  أرسنال × تشيلسي | انتهت: ✅ مان سيتي 3 - 1 نيوكاسل
+// جارية: 🔴 65'  ⟨LIV⟩ ليفربول 2 - 0 ⟨CHE⟩ تشيلسي | قادمة: ⏰ 21:00  ⟨ARS⟩ أرسنال × ⟨CHE⟩ تشيلسي | انتهت: ✅ ⟨MCI⟩ مان سيتي 3 - 1 ⟨NEW⟩ نيوكاسل
+// ⟨ABBR⟩ هو اختصار الفريق من ESPN — شارة نصية للفريق. والمباريات بتتفصل بزخرفة (MATCH_DIVIDER).
+const MATCH_DIVIDER = '✦ ┄┄┄┄┄┄┄┄┄ ✦';
+function teamBadge(team) {
+    const a = team?.abbreviation;
+    return a ? `⟨${a}⟩ ` : '';
+}
 function fmtMatch(ev) {
     const comp = (ev.competitions && ev.competitions[0]) || {};
     const home = (comp.competitors || []).find(c => c.homeAway === 'home');
     const away = (comp.competitors || []).find(c => c.homeAway === 'away');
     if (!home || !away) return null;
-    const hn = arTeam(home.team?.displayName, home.team?.shortDisplayName);
-    const an = arTeam(away.team?.displayName, away.team?.shortDisplayName);
+    const hn = teamBadge(home.team) + arTeam(home.team?.displayName, home.team?.shortDisplayName);
+    const an = teamBadge(away.team) + arTeam(away.team?.displayName, away.team?.shortDisplayName);
     const st = ev.status?.type?.state;
     const clock = ev.status?.displayClock || ev.status?.type?.shortDetail || '';
     if (st === 'in') return `🔴 ${clock}  ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
@@ -728,7 +744,7 @@ async function handleMatches(sock, from, msg, q) {
             if (s) lines.push(s);
         }
         const d = dateStrCAT(evs[0]?.date || new Date().toISOString());
-        await sendText(sock, from, `⚽ *${lg[1]} — ${d}*\n\n${lines.join('\n')}`, msg);
+        await sendText(sock, from, `⚽ *${lg[1]} — ${d}*\n\n${lines.join(`\n${MATCH_DIVIDER}\n`)}`, msg);
         return;
     }
     // مباريات اليوم من الدوريات الكبيرة — مرتبة: قسم (جارية/اليوم/القادمة) ← دوري ← مباراة
@@ -751,14 +767,16 @@ async function handleMatches(sock, from, msg, q) {
     });
     const renderSection = (title, map, limit) => {
         if (!map.size) return '';
-        let t = `\n${title}\n`;
+        const parts = [];
         let n = 0;
         for (const [lgName, lines] of map) {
             if (n >= limit) break;
-            t += `*${lgName}*\n`;
-            for (const s of lines) { if (n >= limit) break; t += s + '\n'; n++; }
+            const chunk = [];
+            for (const s of lines) { if (n >= limit) break; chunk.push(s); n++; }
+            if (chunk.length) parts.push(`*${lgName}*\n` + chunk.join(`\n${MATCH_DIVIDER}\n`));
         }
-        return t;
+        if (!parts.length) return '';
+        return `\n${title}\n` + parts.join(`\n${MATCH_DIVIDER}\n`) + '\n';
     };
     let out = `⚽ *مباريات اليوم — ${dateStrCAT(new Date().toISOString())}*`;
     out += renderSection('\n🔴 *جارية الآن*', sections.live, 10);
@@ -784,7 +802,7 @@ async function handleStandings(sock, from, msg, q) {
         const lines = entries.slice(0, 10).map((e, i) => {
             const stats = {};
             for (const s of e.stats || []) stats[s.name] = s.displayValue;
-            const name = arTeam(e.team?.displayName, e.team?.shortDisplayName);
+            const name = teamBadge(e.team) + arTeam(e.team?.displayName, e.team?.shortDisplayName);
             const wdl = (stats.wins !== undefined && stats.ties !== undefined && stats.losses !== undefined)
                 ? ` • ف${stats.wins} ت${stats.ties} خ${stats.losses}` : '';
             return `${i + 1}. ${name} — ${stats.points || 0} نقطة${wdl} (${stats.gamesPlayed || 0} مباراة)`;
@@ -792,6 +810,49 @@ async function handleStandings(sock, from, msg, q) {
         await sendText(sock, from, `🏆 *ترتيب ${lg[1]}*\n\n${lines.join('\n')}`, msg);
     } catch {
         await sendText(sock, from, '❌ ما قدرت أجيب الترتيب هسه، جرب تاني بعد شوية', msg);
+    }
+}
+
+// ── شعار فريق (.شعار <فريق>) ──
+// بيجيب شعار الفريق (صورته الرسمية) من ESPN — الترتيب بتاع كل دوري فيه رابط
+// الشعار (logos[0].href). البحث بالاسم العربي (عبر خريطة AR_TEAMS) أو الإنجليزي
+// أو الاختصار (LIV).
+function findTeamEnByAr(arName) {
+    const nn = normalizeArabicName(arName);
+    for (const [en, ar] of Object.entries(AR_TEAMS)) {
+        if (normalizeArabicName(ar) === nn) return en;
+    }
+    return null;
+}
+async function handleTeamLogo(sock, from, msg, q) {
+    const name = (q || '').trim();
+    if (!name) { await sendText(sock, from, '🛡️ *شعار فريق*\n\nاكتب اسم الفريق.\n*مثال:* .شعار ليفربول', msg); return; }
+    const norm = normalizeArabicName(name);
+    const enName = findTeamEnByAr(name);
+    const codes = [...new Set(Object.values(MATCH_LEAGUES).map(v => v[0]))];
+    const results = await Promise.allSettled(codes.map(c => axios.get(`https://site.web.api.espn.com/apis/v2/sports/soccer/${c}/standings`, { ...AX, timeout: 12000 })));
+    let found = null;
+    for (const r of results) {
+        if (r.status !== 'fulfilled' || !r.value?.data) continue;
+        for (const ch of (r.value.data.children || [])) {
+            for (const e of (ch.standings?.entries || [])) {
+                const t = e.team || {};
+                const dn = normalizeArabicName(t.displayName || '');
+                const sn = normalizeArabicName(t.shortDisplayName || '');
+                const ab = String(t.abbreviation || '').toLowerCase();
+                if ((enName && (t.displayName === enName || t.shortDisplayName === enName))
+                    || dn === norm || sn === norm || ab === norm) { found = t; break; }
+            }
+            if (found) break;
+        }
+        if (found) break;
+    }
+    if (!found || !found.logos?.[0]?.href) { await sendText(sock, from, '❌ ما لقيت الفريق ده.\nجرب اسم تاني — مثال: .شعار ليفربول', msg); return; }
+    const arName = arTeam(found.displayName, found.shortDisplayName);
+    try {
+        await sock.sendMessage(from, { image: { url: found.logos[0].href }, caption: `🛡️ *شعار ${arName}* (${found.abbreviation || ''})` }, { quoted: msg });
+    } catch {
+        await sendText(sock, from, '❌ ما قدرت أجيب الشعار هسه، جرب تاني بعد شوية', msg);
     }
 }
 
@@ -2372,7 +2433,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
     };
@@ -2556,6 +2617,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'phonelookup') { await handlePhoneLookup(sock, from, msg, q); return true; }
     if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
     if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
+    if (command === 'teamlogo') { await handleTeamLogo(sock, from, msg, q); return true; }
     if (command === 'cleanram') { await handleCleanRam(sock, from, msg, isFromMe); return true; }
     if (command === 'stats') { await handleStats(sock, from, msg, sessionChatId); return true; }
     if (command === 'remind') { await handleRemind(sock, from, msg, q); return true; }
@@ -2682,6 +2744,39 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
 
+    // ── حل المستهدف لأوامر المجموعات (طرد/ترقية/تنزيل/تحذير) ──
+    // الترتيب: منشن حقيقي ← رد على رسالته ← رقم هاتف في النص ← اسم (@~محمد)
+    // بمطابقته مع أسماء مرسلي رسائل المجموعة المحفوظة في الكاش. المنشن المكتوب
+    // كنص (@~محمد) بدون mentionedJid كان بيفشل قبل كده لأن الكود كان بيقرأ
+    // mentionedJid بس، والـ ~ بتظهر لما المذكور ما يكون محفوظ في جهات اتصال المرسل.
+    function resolveGroupTarget(msg, q, from, sessionChatId, allJids) {
+        const ctx = msg.message?.extendedTextMessage?.contextInfo;
+        if (ctx?.mentionedJid?.[0]) return ctx.mentionedJid[0];
+        if (ctx?.participant) return ctx.participant;
+        const digits = String(q || '').replace(/\D/g, '');
+        if (digits) {
+            let d = digits;
+            if (/^0\d{9}$/.test(d)) d = '249' + d.slice(1);
+            if (/^249\d{9}$/.test(d)) {
+                const jid = d + '@s.whatsapp.net';
+                if (allJids.includes(jid)) return jid;
+            }
+        }
+        const name = String(q || '').replace(/^@/, '').replace(/^~/, '').trim();
+        if (name) {
+            const cache = sessionCaches.get(String(sessionChatId));
+            if (cache) {
+                const nn = normalizeArabicName(name);
+                for (const m of [...cache.values()].reverse()) {
+                    if (m.key?.remoteJid !== from || !m.pushName) continue;
+                    const pn = normalizeArabicName(String(m.pushName));
+                    if (pn === nn || pn.startsWith(nn + ' ')) return m.key.participant || m.key.remoteJid;
+                }
+            }
+        }
+        return null;
+    }
+
     // ── GROUP COMMANDS ──
     if (isGroup && isAdmin) {
         if (command === 'tagall') {
@@ -2691,16 +2786,18 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (command === 'kick') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (target && botAdmin) {
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان يطرد', msg); return true; }
+            try {
                 await sock.groupParticipantsUpdate(from, [target], 'remove');
                 await sendText(sock, from, `🚫 تم طرد @${target.split('@')[0]}!`, msg);
-            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
+            } catch { await sendText(sock, from, '❌ ما قدرت أطرده — تأكد إنه في المجموعة', msg); }
             return true;
         }
         if (command === 'warn') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً لتحذيره', msg); return true; }
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً لتحذيره (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
             global.__warns = global.__warns || {};
             const key = `${from}_${target}`;
             global.__warns[key] = (global.__warns[key] || 0) + 1;
@@ -2714,8 +2811,8 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (command === 'unwarn') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً', msg); return true; }
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
             global.__warns = global.__warns || {};
             const key = `${from}_${target}`;
             global.__warns[key] = 0;
@@ -2723,19 +2820,23 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (command === 'promote') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (target && botAdmin) {
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان يرقي', msg); return true; }
+            try {
                 await sock.groupParticipantsUpdate(from, [target], 'promote');
                 await sendText(sock, from, `⬆️ تمت ترقية @${target.split('@')[0]} إلى مشرف`, msg);
-            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
+            } catch { await sendText(sock, from, '❌ ما قدرت أرقيه — تأكد إنه في المجموعة', msg); }
             return true;
         }
         if (command === 'demote') {
-            const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-            if (target && botAdmin) {
+            const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان ينزل مشرف', msg); return true; }
+            try {
                 await sock.groupParticipantsUpdate(from, [target], 'demote');
                 await sendText(sock, from, `⬇️ تم تنزيل @${target.split('@')[0]} من الإشراف`, msg);
-            } else await sendText(sock, from, '❌ اذكر مستخدماً ويجب أن يكون البوت مشرفاً', msg);
+            } catch { await sendText(sock, from, '❌ ما قدرت أنزله — يمكن ما مشرف أصلاً', msg); }
             return true;
         }
         if (command === 'hidetag') {
