@@ -36,6 +36,23 @@ process.on('unhandledRejection', function (e) { console.error('⚠️ Unexpected
 process.on('SIGINT', function () { console.log('\n👋 Stopped (CTRL+C).'); process.exit(130); });
 process.on('SIGTERM', function () { console.log('\n👋 Stopping the bot (SIGTERM)...'); process.exit(0); });
 
+// 1b) Health server for Hostless (and any PaaS): the deploy waits for a TCP probe on
+// $PORT (8000) to succeed, but a WhatsApp bot never opens a port on its own — so every
+// deploy hung in Deploying for ~30 min and timed out. This tiny server answers 200 on
+// any path so the probe passes; it does nothing else and cannot affect the bot.
+try {
+    var HEALTH_PORT = parseInt(process.env.PORT || '8000', 10) || 8000;
+    require('http').createServer(function (req, res) {
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.end('ok');
+    }).listen(HEALTH_PORT, function () {
+        console.log('[health] listening on port ' + HEALTH_PORT);
+    });
+} catch (e) {
+    console.error('[health] could not start health server: ' + (e && e.message ? e.message : e));
+}
+
+
 const ROOT = __dirname;
 const ui = require('./lib/ui');
 const bootstrap = require('./lib/bootstrap');
