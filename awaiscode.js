@@ -195,7 +195,7 @@ const MENU_SECTIONS = [
     ["يوتيوب", ["تحميل_صوت","أغنية","فيديو","تحميل_فيديو"]],
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
-    ["أدوات_المطور", ["تصفح","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
+    ["أدوات_المطور", ["تصفح","جوجل","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
@@ -853,6 +853,33 @@ async function handleTeamLogo(sock, from, msg, q) {
         await sock.sendMessage(from, { image: { url: found.logos[0].href }, caption: `🛡️ *شعار ${arName}* (${found.abbreviation || ''})` }, { quoted: msg });
     } catch {
         await sendText(sock, from, '❌ ما قدرت أجيب الشعار هسه، جرب تاني بعد شوية', msg);
+    }
+}
+
+// ── بحث جوجل (.جوجل <نص>، .بحث، .google) ──
+// صفحة بحث جوجل العادية (google.com/search) ما بتدي نتائج بدون جافاسكريبت،
+// فالطريقة الرسمية الوحيدة من السيرفر هي Custom Search JSON API — بتحتاج
+// مفتاح (GOOGLE_API_KEY) ومعرّف محرك بحث (GOOGLE_CX) في متغيرات Hostless.
+// بدونهم الأمر بيوري خطوات الإعداد. الحصة المجانية: 100 بحث/يوم.
+async function handleGoogleSearch(sock, from, msg, q, isFromMe, isAdmin, httpGet) {
+    if (!(isFromMe || isAdmin)) { await sendText(sock, from, '🔒 الأمر ده للمالك والمشرفين بس', msg); return; }
+    if (!q) { await sendText(sock, from, '❌ مثال: .جوجل ليفربول', msg); return; }
+    const gKey = process.env.GOOGLE_API_KEY, gCx = process.env.GOOGLE_CX;
+    if (!gKey || !gCx) {
+        await sendText(sock, from, `🔍 *بحث جوجل محتاج إعداد مرة واحدة:*\n\n1. افتح: programmablesearchengine.google.com\n   • اعمل محرك بحث جديد (أي اسم، وخلّي "Search the entire web" شغال)\n   • انسخ الـ Search engine ID — ده الـ CX\n2. افتح: console.cloud.google.com\n   • فعّل Custom Search API\n   • اعمل API key وانسخه\n3. في Hostless → التطبيق → Environment Variables:\n   GOOGLE_API_KEY = المفتاح\n   GOOGLE_CX = الـ Search engine ID\n   وبعدها Restart\n\nلحد ما يتظبط، استخدم .تصفح (بحث DuckDuckGo شغال طوالي).`, msg);
+        return;
+    }
+    await react(sock, msg, '🔍');
+    try {
+        const get = httpGet || axios.get;
+        const r = await get('https://www.googleapis.com/customsearch/v1', { params: { key: gKey, cx: gCx, q, hl: 'ar', num: 5 }, timeout: 15000 });
+        const items = r.data?.items || [];
+        if (!items.length) { await sendText(sock, from, `🔍 ما لقيت نتائج عن: ${q}`, msg); return; }
+        const out = items.slice(0, 5).map((it, i) => `${i + 1}. *${(it.title || '').trim()}*\n${it.link || ''}${it.snippet ? `\n${String(it.snippet).replace(/\s+/g, ' ').trim().slice(0, 200)}` : ''}`);
+        await sendText(sock, from, `🔍 *نتائج جوجل عن: ${q}*\n\n${out.join('\n\n')}`, msg);
+    } catch (e) {
+        const st = e?.response?.status;
+        await sendText(sock, from, st === 403 ? '❌ مفتاح جوجل أو الـ CX ما صح — راجع المتغيرات في Hostless' : '❌ ما قدرت أجيب نتائج جوجل هسه، جرب تاني بعد شوية', msg);
     }
 }
 
@@ -2428,7 +2455,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
         'تحميل_صوت':'play','أغنية':'song','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
-        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse',
+        'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse','جوجل':'google','بحث':'google','google':'google',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
@@ -3378,6 +3405,9 @@ async function handleCommands(sock, msg, sessionChatId) {
         }
         return true;
     }
+
+    // ── جوجل (للمالك والمشرفين بس) ──
+    if (command === 'google') { await handleGoogleSearch(sock, from, msg, q, isFromMe, isAdmin); return true; }
 
     // ── FUN ──
     if (command === 'meme') {
