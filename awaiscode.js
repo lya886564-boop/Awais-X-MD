@@ -203,6 +203,7 @@ const MENU_SECTIONS = [
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر","بنك","المتصدرين","مسخرة"]],
+    ["رياضة", ["مباريات","ترتيب_الدوري","جدول"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
 ];
@@ -645,6 +646,132 @@ async function handlePhoneLookup(sock, from, msg, q) {
     } catch {}
     out += `\nℹ️ الاسم الحقيقي ما بيظهر إلا لو كان في الحالة/الصورة، أو عبر Truecaller (حساب/مفتاح). الجنس ما في خدمة بتطلعه من رقم. فيسبوك وتيليجرام وإنستغرام ما بيسمحوا بالبحث برقم الهاتف بدون تسجيل دخول.`;
     await sendText(sock, from, out, msg);
+}
+
+// ── مباريات كرة القدم (ESPN — مجاني بدون مفتاح) ──
+const MATCH_LEAGUES = {
+    'انجليزي': ['eng.1', 'الدوري الإنجليزي'], 'اسباني': ['esp.1', 'الدوري الإسباني'],
+    'ايطالي': ['ita.1', 'الدوري الإيطالي'], 'الماني': ['ger.1', 'الدوري الألماني'],
+    'فرنسي': ['fra.1', 'الدوري الفرنسي'], 'ابطال': ['uefa.champions', 'دوري أبطال أوروبا'],
+    'اوروبي': ['uefa.europa', 'الدوري الأوروبي'],
+    'هولندي': ['ned.1', 'الدوري الهولندي'],
+    'برتغالي': ['por.1', 'الدوري البرتغالي'], 'تركي': ['tur.1', 'الدوري التركي'],
+};
+function findLeague(q) {
+    let t = normalizeArabicName(q || '');
+    const tries = [t, t.replace(/^الدوري\s+/, ''), t.replace(/^ال/, ''), t.replace(/^الدوري\s+/, '').replace(/^ال/, ''), t.replace(/^دوري\s+/, '').replace(/^ال/, '')];
+    for (const k of tries) { if (MATCH_LEAGUES[k]) return MATCH_LEAGUES[k]; }
+    return null;
+}
+const AR_TEAMS = {
+    'Real Madrid': 'ريال مدريد', 'Barcelona': 'برشلونة', 'Atlético Madrid': 'أتلتيكو مدريد', 'Athletic Club': 'أتلتيك بلباو', 'Real Sociedad': 'ريال سوسيداد', 'Sevilla': 'إشبيلية', 'Real Betis': 'ريال بيتيس', 'Valencia': 'فالنسيا', 'Villarreal': 'فياريال', 'Getafe': 'خيتافي', 'Celta Vigo': 'سيلتا فيغو', 'Espanyol': 'إسبانيول', 'Osasuna': 'أوساسونا', 'Mallorca': 'مايوركا',
+    'Arsenal': 'أرسنال', 'Manchester City': 'مانشستر سيتي', 'Manchester United': 'مانشستر يونايتد', 'Liverpool': 'ليفربول', 'Chelsea': 'تشيلسي', 'Tottenham Hotspur': 'توتنهام', 'Newcastle United': 'نيوكاسل', 'Aston Villa': 'أستون فيلا', 'Brighton & Hove Albion': 'برايتون', 'Brentford': 'برينتفورد', 'Fulham': 'فولهام', 'West Ham United': 'وست هام', 'Everton': 'إيفرتون', 'Crystal Palace': 'كريستال بالاس', 'Nottingham Forest': 'نوتنغهام فورست', 'Wolverhampton Wanderers': 'ولفرهامبتون', 'Leeds United': 'ليدز', 'Ipswich Town': 'إيبسويتش', 'Leicester City': 'ليستر', 'Sunderland': 'سندرلاند', 'Burnley': 'بيرنلي',
+    'Bayern Munich': 'بايرن ميونخ', 'Borussia Dortmund': 'بوروسيا دورتموند', 'RB Leipzig': 'لايبزيغ', 'Bayer Leverkusen': 'باير ليفركوزن', 'Eintracht Frankfurt': 'آينتراخت فرانكفورت',
+    'Inter': 'إنتر', 'AC Milan': 'ميلان', 'Juventus': 'يوفنتوس', 'Napoli': 'نابولي', 'Roma': 'روما', 'Atalanta': 'أتالانتا', 'Lazio': 'لاتسيو', 'Fiorentina': 'فيورنتينا',
+    'Paris Saint-Germain': 'باريس سان جيرمان', 'Marseille': 'مارسيليا', 'Monaco': 'موناكو', 'Lille': 'ليل', 'Lyon': 'ليون',
+    'Ajax': 'أياكس', 'PSV Eindhoven': 'آيندهوفن', 'Feyenoord': 'فاينورد',
+    'Porto': 'بورتو', 'Benfica': 'بنفيكا', 'Sporting CP': 'سبورتينغ',
+    'Celtic': 'سيلتيك', 'Rangers': 'رينجرز',
+    'Galatasaray': 'غلطة سراي', 'Fenerbahçe': 'فنربخشة', 'Beşiktaş': 'بشكتاش',
+    'Al Hilal': 'الهلال', 'Al Nassr': 'النصر', 'Al Ittihad': 'الاتحاد', 'Al Ahli': 'الأهلي', 'Al Ettifaq': 'الاتفاق', 'Al Shabab': 'الشباب',
+    'Al Ahly': 'الأهلي', 'Zamalek': 'الزمالك', 'Pyramids FC': 'بيراميدز',
+    'Wydad AC': 'الوداد', 'Raja Casablanca': 'الرجاء', 'Espérance de Tunis': 'الترجي',
+};
+function arTeam(name, shortName) {
+    return AR_TEAMS[name] || AR_TEAMS[shortName] || shortName || name;
+}
+function fmtTimeCAT(iso) {
+    try { return new Date(iso).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Khartoum', hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
+}
+function dayCAT(iso) {
+    try { return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Khartoum' }); } catch { return ''; }
+}
+function fmtMatch(ev, leagueName) {
+    const comp = (ev.competitions && ev.competitions[0]) || {};
+    const home = (comp.competitors || []).find(c => c.homeAway === 'home');
+    const away = (comp.competitors || []).find(c => c.homeAway === 'away');
+    if (!home || !away) return null;
+    const hn = arTeam(home.team?.displayName, home.team?.shortDisplayName);
+    const an = arTeam(away.team?.displayName, away.team?.shortDisplayName);
+    const st = ev.status?.type?.state;
+    const clock = ev.status?.displayClock || ev.status?.type?.shortDetail || '';
+    const lg = leagueName ? ' — ' + leagueName : '';
+    if (st === 'in') return `🔴 *${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}* (${clock})${lg}`;
+    if (st === 'post') return `✅ ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an} (انتهت)${lg}`;
+    return `⏰ ${fmtTimeCAT(ev.date)} — ${hn} × ${an}${lg}`;
+}
+async function espnScoreboard(leagueCode) {
+    try {
+        const r = await axios.get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard`, { ...AX, timeout: 12000 });
+        return r.data || null;
+    } catch { return null; }
+}
+async function handleMatches(sock, from, msg, q) {
+    const leagueQ = (q || '').trim();
+    if (leagueQ) {
+        const lg = findLeague(leagueQ);
+        if (!lg) {
+            await sendText(sock, from, '❌ الدوري ده مش في القائمة.\nالدوريات: انجليزي، اسباني، ايطالي، الماني، فرنسي، ابطال، هولندي، برتغالي، تركي، اوروبي\n*مثال:* .مباريات انجليزي', msg);
+            return;
+        }
+        const data = await espnScoreboard(lg[0]);
+        if (!data || !(data.events || []).length) { await sendText(sock, from, '❌ ما لقيت مباريات للدوري ده هسه، جرب تاني بعد شوية', msg); return; }
+        const lines = [];
+        for (const ev of data.events.slice(0, 10)) {
+            const s = fmtMatch(ev, null);
+            if (s) lines.push(s);
+        }
+        await sendText(sock, from, `⚽ *${lg[1]}*\n\n${lines.join('\n')}`, msg);
+        return;
+    }
+    // مباريات اليوم من الدوريات الكبيرة
+    const codes = [['eng.1', 'الإنجليزي'], ['esp.1', 'الإسباني'], ['ita.1', 'الإيطالي'], ['ger.1', 'الألماني'], ['fra.1', 'الفرنسي'], ['uefa.champions', 'الأبطال'], ['ned.1', 'الهولندي']];
+    const results = await Promise.allSettled(codes.map(([c]) => espnScoreboard(c)));
+    const today = dayCAT(new Date().toISOString());
+    const live = [], todays = [], upcoming = [];
+    results.forEach((r, i) => {
+        if (r.status !== 'fulfilled' || !r.value) return;
+        const lgName = codes[i][1];
+        for (const ev of r.value.events || []) {
+            const st = ev.status?.type?.state;
+            const s = fmtMatch(ev, lgName);
+            if (!s) continue;
+            if (st === 'in') live.push(s);
+            else if (dayCAT(ev.date) === today) todays.push(s);
+            else if (st === 'pre') upcoming.push(s);
+        }
+    });
+    let out = '⚽ *مباريات اليوم*\n';
+    if (live.length) out += `\n🔴 *جارية الآن:*\n${live.join('\n')}\n`;
+    if (todays.length) out += `\n📅 *اليوم:*\n${todays.slice(0, 10).join('\n')}\n`;
+    if (!live.length && !todays.length) {
+        if (upcoming.length) out += `\n⏭️ *القادمة:*\n${upcoming.slice(0, 8).join('\n')}\n`;
+        else out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
+    }
+    out += `\n\nلدوري معين: .مباريات انجليزي\nللترتيب: .ترتيب_الدوري انجليزي`;
+    await sendText(sock, from, out, msg);
+}
+async function handleStandings(sock, from, msg, q) {
+    const lg = findLeague((q || '').trim());
+    if (!lg) {
+        await sendText(sock, from, '❌ اكتب اسم الدوري.\nالدوريات: انجليزي، اسباني، ايطالي، الماني، فرنسي، ابطال، هولندي، برتغالي، تركي، اوروبي\n*مثال:* .ترتيب_الدوري انجليزي', msg);
+        return;
+    }
+    try {
+        const r = await axios.get(`https://site.web.api.espn.com/apis/v2/sports/soccer/${lg[0]}/standings`, { ...AX, timeout: 12000 });
+        const ch = (r.data && r.data.children) || [];
+        const entries = (ch[0] && ch[0].standings && ch[0].standings.entries) || [];
+        if (!entries.length) throw new Error('empty');
+        const lines = entries.slice(0, 10).map((e, i) => {
+            const stats = {};
+            for (const s of e.stats || []) stats[s.name] = s.displayValue;
+            const name = arTeam(e.team?.displayName, e.team?.shortDisplayName);
+            return `${i + 1}. ${name} — ${stats.points || 0} نقطة (${stats.gamesPlayed || 0} مباراة)`;
+        });
+        await sendText(sock, from, `🏆 *ترتيب ${lg[1]}*\n\n${lines.join('\n')}`, msg);
+    } catch {
+        await sendText(sock, from, '❌ ما قدرت أجيب الترتيب هسه، جرب تاني بعد شوية', msg);
+    }
 }
 
 // ── ISLAMIC ───────────────────────────────────────
@@ -2079,7 +2206,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency'
     };
@@ -2260,6 +2387,8 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'whois') { await handleWhois(sock, from, msg, q); return true; }
     if (command === 'ip') { await handleIp(sock, from, msg, q); return true; }
     if (command === 'phonelookup') { await handlePhoneLookup(sock, from, msg, q); return true; }
+    if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
+    if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
     if (command === 'ping') {
         const start = Date.now();
         await sendText(sock, from, `🏓 بونغ! ${Date.now() - start} مللي ثانية`, msg);
