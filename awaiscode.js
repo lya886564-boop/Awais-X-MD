@@ -159,7 +159,7 @@ const MENU_SECTIONS = [
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت"]],
-    ["ألعاب_أنمي", ["تخمين","تخمين 2","مسابقة","اسئلة_انمي"]],
+    ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","مسابقة","اسئلة_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات"]]
@@ -1357,43 +1357,85 @@ async function startGuessGame(sock, from, msg, mode) {
 
 const QUIZ_LETTERS = ['أ', 'ب', 'ج', 'د'];
 
+// أسئلة أنمي عربية جاهزة — بديل مضمون لما سؤال الإنترنت أو الترجمة ما يشتغل (المسابقة لازم تكون عربي دايماً)
+const ARABIC_QUIZ_QUESTIONS = [
+    { q: 'من هو مؤلف أنمي ون بيس؟', options: ['إييتشيرو أودا', 'ماساشي كيشيموتو', 'أكيرا تورياما', 'تايت كوبو'], correct: 0 },
+    { q: 'في أنمي ناروتو، ما اسم قرية ناروتو؟', options: ['كونوها', 'قرية الرمل', 'قرية الضباب', 'قرية الصخر'], correct: 0 },
+    { q: 'ما اسم بطل أنمي ديث نوت؟', options: ['لايت ياغامي', 'إل', 'ريوك', 'ميسا أماني'], correct: 0 },
+    { q: 'أي استوديو أنتج أنمي كاوبوي بيبوب؟', options: ['صن رايز', 'بونز', 'مادهاوس', 'بييرو'], correct: 0 },
+    { q: 'في أنمي هجوم العمالقة، ما اسم البطل؟', options: ['إرين ييغر', 'ليفاي أكرمان', 'ميكاسا أكرمان', 'أرمين أرليرت'], correct: 0 },
+    { q: 'في أنمي دراغون بول، كم عدد كرات التنين؟', options: ['سبع', 'خمس', 'تسع', 'ثلاث'], correct: 0 },
+    { q: 'من هو الهوكاجي السابع في أنمي ناروتو؟', options: ['ناروتو أوزوماكي', 'كاكاشي هاتاكي', 'تسونادي', 'ساسكي أوتشيها'], correct: 0 },
+    { q: 'في أنمي ون بيس، ما اسم قبعة لوفي؟', options: ['قبعة القش', 'قبعة سوداء', 'قبعة حمراء', 'قبعة زرقاء'], correct: 0 },
+    { q: 'من هو بطل أنمي هنتر x هنتر؟', options: ['غون فريكس', 'كيلوا زولديك', 'كورابيكا', 'ليوريو'], correct: 0 },
+    { q: 'كم سيفاً يستخدم رورونوا زورو في القتال؟', options: ['ثلاثة', 'واحد', 'اثنان', 'أربعة'], correct: 0 },
+    { q: 'في أنمي بوكيمون، ما اسم المدرب البطل؟', options: ['آش كيتشوم', 'بروك', 'غاري أوك', 'ماكس'], correct: 0 },
+    { q: 'ما اسم أنمي كرة الطائرة الشهير؟', options: ['هايكيو', 'سلام دانك', 'كوروكو نو باسكت', 'كابتن تسوباسا'], correct: 0 },
+];
+
+// سؤال واحد من المسابقة المستمرة — بعد كل سؤال (صح أو انتهى الوقت) بيجي سؤال جديد لحد .مسابقة ايقاف
+async function askQuizQuestion(sock, from, msg) {
+    const game = activeGames.get(from);
+    if (!game || game.type !== 'quiz') return;
+    if (game.timer) { clearTimeout(game.timer); game.timer = null; }
+    game.advancing = false;
+    try {
+        let questionAr = '', optionsAr = [], correct = '';
+        try {
+            // One anime question from Open Trivia DB (category 31) — free, no key
+            const r = await axios.get('https://opentdb.com/api.php?amount=1&category=31&type=multiple', { ...AX, timeout: 15000 });
+            const item = r.data?.results?.[0];
+            if (item) {
+                const correctEn = decodeHtmlEntities(item.correct_answer);
+                const optionsEn = [correctEn, ...(item.incorrect_answers || []).map(decodeHtmlEntities)];
+                // عرب السؤال والإجابات — ولو الترجمة ما طلعت عربي، بنستخدم سؤال عربي جاهز
+                const translated = await Promise.all([decodeHtmlEntities(item.question), ...optionsEn].map(translateToAr));
+                if (/[\u0600-\u06FF]/.test(translated[0])) {
+                    questionAr = translated[0];
+                    optionsAr = translated.slice(1);
+                    correct = optionsAr[0];
+                }
+            }
+        } catch {}
+        if (!questionAr) {
+            // بديل عربي جاهز — المسابقة لازم تكون عربي حتى لو النت أو الترجمة وقعوا
+            const bank = ARABIC_QUIZ_QUESTIONS[Math.floor(Math.random() * ARABIC_QUIZ_QUESTIONS.length)];
+            questionAr = bank.q;
+            optionsAr = [...bank.options];
+            correct = bank.options[bank.correct];
+        }
+        const options = [...optionsAr];
+        for (let i = options.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [options[i], options[j]] = [options[j], options[i]];
+        }
+        game.answer = correct;
+        game.correctIdx = options.indexOf(correct);
+        const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
+        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
+        game.timer = setTimeout(async () => {
+            const g = activeGames.get(from);
+            if (!g || g.type !== 'quiz' || g.advancing) return;
+            g.advancing = true;
+            try {
+                await sock.sendMessage(from, { text: `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${QUIZ_LETTERS[g.correctIdx]}) ${g.answer}*\n\n🔜 السؤال الجاي...` });
+            } catch {}
+            await askQuizQuestion(sock, from, msg);
+        }, 60000);
+    } catch (e) {
+        endGame(from);
+        await sendText(sock, from, '❌ ما قدرت أجيب سؤال هسه (مشكلة في الاتصال)، جرب .مسابقة تاني بعد شوية', msg);
+    }
+}
+
 async function startQuizGame(sock, from, msg) {
     if (activeGames.has(from)) {
         await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على السؤال الحالي، أو اكتب .مسابقة ايقاف عشان توقفها', msg);
         return;
     }
     await react(sock, msg, '🎌');
-    try {
-        // One anime question from Open Trivia DB (category 31) — free, no key
-        const r = await axios.get('https://opentdb.com/api.php?amount=1&category=31&type=multiple', { ...AX, timeout: 15000 });
-        const item = r.data?.results?.[0];
-        if (!item) throw new Error('no question');
-        const correctEn = decodeHtmlEntities(item.correct_answer);
-        const optionsEn = [correctEn, ...(item.incorrect_answers || []).map(decodeHtmlEntities)];
-        // عرب السؤال والإجابات (أفضل جهد — لو الترجمة ما اشتغلت يرجع الإنجليزي)
-        const translated = await Promise.all([decodeHtmlEntities(item.question), ...optionsEn].map(translateToAr));
-        const questionAr = translated[0];
-        const optionsAr = translated.slice(1);
-        const correct = optionsAr[0];
-        const options = [...optionsAr];
-        for (let i = options.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [options[i], options[j]] = [options[j], options[i]];
-        }
-        const game = { type: 'quiz', answer: correct, correctIdx: options.indexOf(correct), timer: null };
-        game.timer = setTimeout(async () => {
-            if (!activeGames.has(from)) return;
-            activeGames.delete(from);
-            try {
-                await sock.sendMessage(from, { text: `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${QUIZ_LETTERS[game.correctIdx]}) ${game.answer}*\nالعب تاني: .مسابقة` });
-            } catch {}
-        }, 60000);
-        activeGames.set(from, game);
-        const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
-        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية`, msg);
-    } catch (e) {
-        await sendText(sock, from, '❌ ما قدرت أجيب سؤال هسه (مشكلة في الاتصال)، جرب .مسابقة تاني بعد شوية', msg);
-    }
+    activeGames.set(from, { type: 'quiz', answer: '', correctIdx: -1, timer: null, advancing: false });
+    await askQuizQuestion(sock, from, msg);
 }
 
 const RIDDLES = [
@@ -1568,6 +1610,18 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText) {
         }
     }
     if (!correct) return false;
+    // المسابقة مستمرة: بعد كل إجابة صحيحة يجي سؤال جديد، لحد ما يتكتب .مسابقة ايقاف
+    if (game.type === 'quiz') {
+        if (game.advancing) return true;
+        game.advancing = true;
+        if (game.timer) { clearTimeout(game.timer); game.timer = null; }
+        await sock.sendMessage(from, {
+            text: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالإجابة: *${game.answer}*\n\n🔜 السؤال الجاي...`,
+            mentions: [sender]
+        });
+        await askQuizQuestion(sock, from, msg);
+        return true;
+    }
     endGame(from);
     if (game.type === 'guess') {
         try {
