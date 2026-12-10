@@ -721,22 +721,29 @@ function fmtMatch(ev) {
     if (st === 'post') return `✅ ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
     return `⏰ ${fmtTimeCAT(ev.date)}  ${hn} × ${an}`;
 }
-async function espnScoreboard(leagueCode) {
+async function espnScoreboard(leagueCode, dates) {
     try {
-        const r = await axios.get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard`, { ...AX, timeout: 12000 });
+        const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard` + (dates ? `?dates=${dates}` : '');
+        const r = await axios.get(url, { ...AX, timeout: 12000 });
         return r.data || null;
     } catch { return null; }
 }
 async function handleMatches(sock, from, msg, q) {
-    const leagueQ = (q || '').trim();
+    // .مباريات امس (أو: .مباريات انجليزي امس) — نتائج أمس.
+    // ESPN بيقبل ?dates=YYYYMMDD للوحة نتائج يوم معين.
+    const qNorm = normalizeArabicName(q || '');
+    const isYesterday = /(^|\s)(امس|امبارح|البارحه)(\s|$)/.test(qNorm);
+    const yDate = isYesterday ? new Date(Date.now() - 86400000) : null;
+    const ymd = yDate ? dayCAT(yDate.toISOString()).replace(/-/g, '') : null;
+    const leagueQ = (q || '').trim().replace(/(^|\s)(امس|أمس|امبارح|البارحة|البارحه)(\s|$)/g, ' ').trim();
     if (leagueQ) {
         const lg = findLeague(leagueQ);
         if (!lg) {
             await sendText(sock, from, '❌ الدوري ده مش في القائمة.\nالدوريات: انجليزي، اسباني، ايطالي، الماني، فرنسي، ابطال، هولندي، برتغالي، تركي، اوروبي\n*مثال:* .مباريات انجليزي', msg);
             return;
         }
-        const data = await espnScoreboard(lg[0]);
-        if (!data || !(data.events || []).length) { await sendText(sock, from, '❌ ما لقيت مباريات للدوري ده هسه، جرب تاني بعد شوية', msg); return; }
+        const data = await espnScoreboard(lg[0], ymd);
+        if (!data || !(data.events || []).length) { await sendText(sock, from, isYesterday ? '❌ ما لقيت مباريات للدوري ده أمس' : '❌ ما لقيت مباريات للدوري ده هسه، جرب تاني بعد شوية', msg); return; }
         const order = { in: 0, pre: 1, post: 2 };
         const evs = (data.events || []).slice().sort((a, b) => ((order[a.status?.type?.state] ?? 1) - (order[b.status?.type?.state] ?? 1)) || (new Date(a.date) - new Date(b.date)));
         const lines = [];
@@ -744,14 +751,14 @@ async function handleMatches(sock, from, msg, q) {
             const s = fmtMatch(ev);
             if (s) lines.push(s);
         }
-        const d = dateStrCAT(evs[0]?.date || new Date().toISOString());
-        await sendText(sock, from, `⚽ *${lg[1]} — ${d}*\n\n${lines.join(`\n${MATCH_DIVIDER}\n`)}`, msg);
+        const d = isYesterday ? dateStrCAT(yDate.toISOString()) : dateStrCAT(evs[0]?.date || new Date().toISOString());
+        await sendText(sock, from, `⚽ *${lg[1]} — ${isYesterday ? 'أمس، ' : ''}${d}*\n\n${lines.join(`\n${MATCH_DIVIDER}\n`)}`, msg);
         return;
     }
     // مباريات اليوم من الدوريات الكبيرة — مرتبة: جارية ← قادمة ← انتهت،
     // وكل قسم جواه الدوريات. (قبل كده المنتهية كانت بتتخلط مع القادمة في قسم "اليوم".)
     const codes = [['eng.1', 'الإنجليزي'], ['esp.1', 'الإسباني'], ['ita.1', 'الإيطالي'], ['ger.1', 'الألماني'], ['fra.1', 'الفرنسي'], ['uefa.champions', 'الأبطال'], ['ned.1', 'الهولندي']];
-    const results = await Promise.allSettled(codes.map(([c]) => espnScoreboard(c)));
+    const results = await Promise.allSettled(codes.map(([c]) => espnScoreboard(c, ymd)));
     const sections = { live: new Map(), upcoming: new Map(), finished: new Map() };
     const pushTo = (map, lgName, s) => { if (!map.has(lgName)) map.set(lgName, []); map.get(lgName).push(s); };
     results.forEach((r, i) => {
@@ -780,12 +787,14 @@ async function handleMatches(sock, from, msg, q) {
         if (!parts.length) return '';
         return `\n${title}\n` + parts.join(`\n${MATCH_DIVIDER}\n`) + '\n';
     };
-    let out = `⚽ *مباريات اليوم — ${dateStrCAT(new Date().toISOString())}*`;
+    let out = isYesterday
+        ? `⚽ *نتائج أمس — ${dateStrCAT(yDate.toISOString())}*`
+        : `⚽ *مباريات اليوم — ${dateStrCAT(new Date().toISOString())}*`;
     out += renderSection('\n🔴 *جارية الآن*', sections.live, 10);
     out += renderSection('\n⏭️ *القادمة*', sections.upcoming, 8);
     out += renderSection('\n✅ *انتهت*', sections.finished, 6);
-    if (!sections.live.size && !sections.upcoming.size && !sections.finished.size) out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
-    out += `\n\nلدوري معين: .مباريات انجليزي\nللترتيب: .ترتيب_الدوري انجليزي`;
+    if (!sections.live.size && !sections.upcoming.size && !sections.finished.size) out += isYesterday ? '\nما في مباريات أمس في الدوريات الكبيرة.' : '\nما في مباريات اليوم في الدوريات الكبيرة.';
+    out += `\n\nلدوري معين: .مباريات انجليزي\n${isYesterday ? 'ولليوم: .مباريات' : 'ولأمس: .مباريات امس'}\nللترتيب: .ترتيب_الدوري انجليزي`;
     await sendText(sock, from, out, msg);
 }
 async function handleStandings(sock, from, msg, q) {
@@ -2628,6 +2637,13 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
 
+    if (command === 'messenger' || command === 'ماسنجر') {
+        if (!isFromMe) { await sendText(sock, from, '❌ الأمر ده للمالك بس', msg); return true; }
+        const linked = !!process.env.MESSENGER_PAGE_ACCESS_TOKEN;
+        const url = process.env.MESSENGER_WEBHOOK_URL || 'https://awais-x-md.hostless.app/webhook/messenger';
+        await sendText(sock, from, `💬 *ربط ماسنجر*\n\nالحالة: ${linked ? '✅ مربوط (التوكن موجود)' : '❌ ما مربوط — لسه ما اتضاف التوكن'}\nرابط الـ Webhook: ${url}\n\nللربط:\n1. اعمل تطبيق في developers.facebook.com وضيف منتج Messenger\n2. اعمل صفحة فيسبوك وطلّع Page Access Token\n3. ضيف في Hostless: MESSENGER_PAGE_ACCESS_TOKEN + MESSENGER_VERIFY_TOKEN\n4. في التطبيق اربط الـ Webhook بالرابط الفوق ونفس الـ Verify Token\n\nقبل مراجعة Meta، البوت بيرد بس على الناس المضافين في التطبيق (مالك/مختبرين).`, msg);
+        return true;
+    }
     if (command === 'info') {
         await sendText(sock, from, `ℹ️ *${CONFIG.BOT_NAME}*\nبوت واتساب متعدد الأجهزة\nالمالك: ${CONFIG.OWNER_NUMBER}\nيعمل بمكتبة Baileys`, msg);
         return true;
