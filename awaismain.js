@@ -1712,6 +1712,8 @@ console.log('🚀 𝐀𝐰𝐚𝐢𝐬 𝐌𝐃 BOT starting...  [mode: ' + MODE
 console.log('Auto Status Seen + React + Autoreacts + Autotyping ON by default.');
 cleanTempFiles();
 setInterval(cleanTempFiles, 30 * 60 * 1000).unref();
+// وضع رمضان: حكمة كل ساعة + تنبيه قبل الأذان + تنبيه السحور (يعمل فقط عند تفعيله بـ .رمضان تفعيل)
+try { require('./lib/ramadan').startRamadanScheduler(() => sessions, getSessionSettings); } catch (e) { console.log('[RAMADAN] scheduler failed to start: ' + (e && e.message)); }
 if (MODE === 'telegram') {
     console.log('Telegram premium panel ready. /start for buttons.');
     restoreTelegramSessions();
