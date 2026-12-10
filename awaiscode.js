@@ -1741,15 +1741,18 @@ function isIdentityQuestion(text) {
 // Google models retire karta rehta hai, isliye ek ki jagah list use hoti hai:
 // jo model band/limit pe ho bot khud agle pe chala jata hai, aur jo chal gaya wo yaad rakhta hai.
 // Apna model pehle chalana ho to .env mein daalo:  GEMINI_MODEL=model-name
+// تحديث 2026-12-10: جوجل أوقفت موديلات 2.5 للمستخدمين الجدد (1 ديسمبر 2026) —
+// البديل الرسمي اللي جوجل نفسها سمّته في رسالة الخطأ هو gemini-3.5-flash-lite،
+// وgemini-3-flash-preview احتياطي. موديلات 2.5 اتشالت من القائمة.
 const GEMINI_MODELS = [
-    'gemini-3-flash-preview',
-    'gemini-2.5-flash',
-    'gemini-2.5-flash-lite'
+    'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview'
 ];
 let geminiGoodModel = null; // last model jo kaam kiya
 
 async function callGemini(apiKey, userText, opts) {
     opts = opts || {};
+    const post = opts.httpPost || axios.post;
     const models = [...new Set([geminiGoodModel, process.env.GEMINI_MODEL, ...GEMINI_MODELS].filter(Boolean))];
     const body = {
         system_instruction: { parts: [{ text: opts.systemText || AI_SYSTEM }] },
@@ -1763,7 +1766,7 @@ async function callGemini(apiKey, userText, opts) {
     let lastHttpErr = null, sawEmpty = false;
     for (const model of models) {
         try {
-            const r = await axios.post(
+            const r = await post(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
                 body,
                 { timeout: 45000, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey } }
@@ -1785,8 +1788,11 @@ async function callGemini(apiKey, userText, opts) {
             lastHttpErr = e;
             // Key hi galat ho to doosre models try karne ka faida nahi
             if (/API key not valid|API_KEY_INVALID|API key expired/i.test(raw)) throw e;
+            // الموديل متقاعد/غير متاح (حتى لو الخطأ 400) -> جرّب الموديل البعده، ما توقف
+            // (خطأ "no longer available" بيجي 400، والكود القديم كان بيوقف عنده)
+            const modelGone = /no longer available|not found|has been removed|deprecated|is not available|not supported/i.test(raw);
             // Model band (404) / limit (429) / permission (403) / server (5xx) -> agla model; baaki (timeout, 400) -> ruk jao
-            if (![403, 404, 429, 500, 502, 503, 504].includes(status)) throw e;
+            if (!modelGone && ![403, 404, 429, 500, 502, 503, 504].includes(status)) throw e;
         }
     }
     if (lastHttpErr && !sawEmpty) throw lastHttpErr;
@@ -2694,6 +2700,96 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
     return true;
 }
 
+// ── إعادة توجيه منشور قناة: تفاعل + متابعة بدون بادئة ──
+// لما زول يحوّل منشور من قناة واتساب للبوت، البوت بيتفاعل ❤️ على الرسالة
+// وبيتابع القناة طوالي — بدون ما يكتب أي أمر. في الخاص دايماً، وفي المجموعات المفعلة بس.
+// (المنشور المُحوَّل من قناة بيجي فيه contextInfo.forwardedNewsletterMessageInfo)
+function getForwardedChannelJid(msg) {
+    const content = msg.message?.extendedTextMessage
+        || msg.message?.imageMessage
+        || msg.message?.videoMessage
+        || msg.message?.audioMessage
+        || msg.message?.documentMessage
+        || msg.message?.stickerMessage
+        || null;
+    const info = content?.contextInfo?.forwardedNewsletterMessageInfo;
+    return (info && info.newsletterJid) || null;
+}
+
+async function handleForwardedChannel(sock, msg, from) {
+    const channelJid = getForwardedChannelJid(msg);
+    if (!channelJid) return false;
+    try { await react(sock, msg, '❤️'); } catch {}
+    let name = '';
+    try {
+        if (typeof sock.newsletterMetadata === 'function') {
+            const meta = await sock.newsletterMetadata('jid', channelJid);
+            if (meta && meta.name) name = meta.name;
+        }
+    } catch {}
+    try {
+        if (typeof sock.newsletterFollow !== 'function') throw new Error('no-newsletter-api');
+        await sock.newsletterFollow(channelJid);
+        await sendText(sock, from, '✅ تابعت القناة' + (name ? ' *' + name + '*' : '') + ' وتفاعلت ❤️', msg);
+    } catch (e) {
+        await sendText(sock, from, '❌ ما قدرت أتابع القناة دي — جرّب .متابعة <رابط القناة>', msg);
+    }
+    return true;
+}
+
+// ── أسعار السوق الموازي من قناة الموازي على تيليجرام (صفحة المعاينة العامة t.me/s/sudan_xe) ──
+// المصدر اللي المستخدم بيثق فيه — بيجيب آخر منشور أسعار (شراء/بيع لكل عملة + ذهب).
+async function fetchMawaziRates() {
+    try {
+        const r = await axios.get('https://t.me/s/sudan_xe', { ...AX, timeout: 15000 });
+        const html = String(r.data || '');
+        const decode = s => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ');
+        const posts = [...html.matchAll(/<div class="tgme_widget_message_text[^>]*>([\s\S]*?)<\/div>/g)]
+            .map(m => decode(m[1].replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t]+/g, ' ').trim());
+        const ratesPost = [...posts].reverse().find(t => t.includes('الدولار:') && t.includes('شراء'));
+        if (!ratesPost) return null;
+        const dateM = ratesPost.match(/اليوم:\s*([^\n]+)/);
+        const lines = [];
+        for (const raw of ratesPost.split('\n')) {
+            const line = raw.trim();
+            const m = line.match(/^(.+?):\s*شراء\s*([\d,]+)(?:\s*\|\s*بيع\s*([\d,]+))?$/);
+            if (m) lines.push({ name: m[1].trim(), buy: m[2], sell: m[3] || '' });
+        }
+        if (!lines.length) return null;
+        return { date: dateM ? dateM[1].trim() : '', lines };
+    } catch { return null; }
+}
+
+// آخر سعر موازي من عناوين أخبار جوجل — أخبار حديثة بس (آخر 7 أيام)،
+// عشان ما يرجع رقم قديم من شهور زي ما كان بيحصل (مثال: خبر 28/8).
+async function fetchNewsBlackRate() {
+    const clean = s => (s || '').replace(/<!\[CDATA\[/g, '').replace(/\]\]>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const cands = [];
+    for (const qq of ['سعر الدولار في السودان اليوم', 'سعر الدولار في السودان السوق السوداء']) {
+        try {
+            const n = await axios.get(`https://news.google.com/rss/search?q=${encodeURIComponent(qq)}&hl=ar&gl=EG&ceid=EG:ar`, { ...AX, timeout: 12000 });
+            const xml = String(n.data || '');
+            const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8);
+            for (const m of items) {
+                const title = clean((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1]);
+                const pub = (m[1].match(/<pubDate>([^<]+)<\/pubDate>/) || [])[1] || '';
+                const src = (title.split(' - ').pop() || '').trim();
+                let num = null;
+                let mm = title.match(/([\d,]+)\s*ألف\s*جنيه/);
+                if (mm) num = parseFloat(mm[1].replace(/,/g, '')) * 1000;
+                if (!num) { mm = title.match(/([\d,]+)\s*جنيه/); if (mm) num = parseFloat(mm[1].replace(/,/g, '')); }
+                if (!num) { mm = title.match(/\(([\d,]+)\)\s*مقابل الدولار/); if (mm) num = parseFloat(mm[1].replace(/,/g, '')); }
+                if (num && num >= 100 && num <= 100000) {
+                    const d = pub ? new Date(pub) : null;
+                    if (d && !isNaN(d) && Date.now() - d.getTime() <= 7 * 24 * 3600 * 1000) cands.push({ num, src, title, date: d });
+                }
+            }
+        } catch {}
+    }
+    cands.sort((a, b) => b.date.getTime() - a.date.getTime());
+    return cands[0] || null;
+}
+
 async function handleCommands(sock, msg, sessionChatId) {
     BOT_STATS.messages++;
     const from = msg.key.remoteJid;
@@ -2813,6 +2909,9 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
     if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
+
+    // ── إعادة توجيه منشور قناة: تفاعل ❤️ + متابعة، بدون بادئة ──
+    if (await handleForwardedChannel(sock, msg, from)) return true;
 
     // ── PERMISSIONS ──
     // Commands that change the bot's settings are for the OWNER only — رقم المالك 0120591509.
@@ -4244,47 +4343,21 @@ async function handleWallpaper(sock, from, msg, q) {
     }
     if (command === 'dollar') {
         try {
+            // الأول: أسعار الموازي الحية من قناة الموازي (تيليجرام) — شراء/بيع لكل العملات
+            const mawazi = await fetchMawaziRates();
+            if (mawazi && mawazi.lines.length) {
+                const body = mawazi.lines.map(l => `${l.name}: شراء ${l.buy}${l.sell ? ` | بيع ${l.sell}` : ''}`).join('\n');
+                await sendText(sock, from, `📊 *الموازي | أسعار العملات مقابل الجنيه السوداني* 📊\n\n${mawazi.date ? `🗓 اليوم: ${mawazi.date}\n\n` : ''}${body}\n\n⚠️ الأسعار تأشيرية من قناة الموازي وقد تتفاوت بين التجار وتختلف خلال ساعات اليوم.`, msg);
+                return true;
+            }
+            // احتياطي: سعر رسمي + آخر خبر موازي حديث (أقل من 7 أيام)
             const r = await axios.get('https://open.er-api.com/v6/latest/USD', AX);
             const rates = r.data?.rates || {};
             const out = ['SDG', 'SAR', 'AED', 'EGP', 'EUR'].map(c => rates[c] ? `1 دولار = ${rates[c]} ${c}` : null).filter(Boolean);
-            // السوق السوداء (الموازي): آخر سعر منشور في الأخبار — الرقم الرسمي
-            // (449 جنيه) ما بيعكس سعر الشارع، فبنجيب آخر خبر فيه رقم.
-            // نتائج البحث مرتبة بالأهمية مش بالتاريخ، فبنجمع المرشحين من
-            // بحثين وبناخد أحدث خبر فيه سعر، وبنعرض تاريخه عشان يبان قدمه.
-            let black = '';
-            try {
-                const cands = [];
-                const clean = s => (s || '').replace(/<!\[CDATA\[/g, '').replace(/\]\]>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-                for (const qq of ['سعر الدولار في السودان اليوم', 'سعر الدولار في السودان السوق السوداء']) {
-                    try {
-                        const n = await axios.get(`https://news.google.com/rss/search?q=${encodeURIComponent(qq)}&hl=ar&gl=EG&ceid=EG:ar`, { ...AX, timeout: 12000 });
-                        const xml = String(n.data || '');
-                        const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8);
-                        for (const m of items) {
-                            const title = clean((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1]);
-                            const pub = (m[1].match(/<pubDate>([^<]+)<\/pubDate>/) || [])[1] || '';
-                            const src = (title.split(' - ').pop() || '').trim();
-                            let num = null;
-                            let mm = title.match(/([\d,]+)\s*ألف\s*جنيه/);
-                            if (mm) num = parseFloat(mm[1].replace(/,/g, '')) * 1000;
-                            if (!num) { mm = title.match(/([\d,]+)\s*جنيه/); if (mm) num = parseFloat(mm[1].replace(/,/g, '')); }
-                            if (!num) { mm = title.match(/\(([\d,]+)\)\s*مقابل الدولار/); if (mm) num = parseFloat(mm[1].replace(/,/g, '')); }
-                            if (num && num >= 100 && num <= 100000) {
-                                const d = pub ? new Date(pub) : null;
-                                cands.push({ num, src, title, date: d && !isNaN(d) ? d : null });
-                            }
-                        }
-                    } catch {}
-                }
-                cands.sort((a, b) => (b.date ? b.date.getTime() : 0) - (a.date ? a.date.getTime() : 0));
-                const best = cands[0];
-                if (best) {
-                    const dateStr = best.date ? ` — ${best.date.getDate()}/${best.date.getMonth() + 1}` : '';
-                    black = `\n\n🏴 *السوق السوداء (موازي):* ${best.num.toLocaleString('en-US')} جنيه للدولار\n(حسب ${best.src}${dateStr}: "${best.title.slice(0, 80)}")`;
-                }
-            } catch {}
+            const black = await fetchNewsBlackRate();
+            const blackLine = black ? `\n\n🏴 *السوق السوداء (موازي):* ${black.num.toLocaleString('en-US')} جنيه للدولار\n(حسب ${black.src} — ${black.date.getDate()}/${black.date.getMonth() + 1}: "${black.title.slice(0, 80)}")` : '';
             if (!out.length && !black) throw new Error('no rates');
-            await sendText(sock, from, `💵 *سعر الدولار اليوم*\n\n${out.join('\n')}${black}\n\n📌 الأول سعر رسمي؛ والسوق السوداء بتتغير خلال اليوم وبتختلف من مكان لمكان.`, msg);
+            await sendText(sock, from, `💵 *سعر الدولار اليوم*\n\n${out.join('\n')}${blackLine}\n\n📌 الأول سعر رسمي؛ والسوق السوداء بتتغير خلال اليوم وبتختلف من مكان لمكان.`, msg);
         } catch { await sendText(sock, from, '❌ فشل جلب سعر الدولار', msg); }
         return true;
     }
@@ -4376,4 +4449,8 @@ module.exports = {
     HADITH_BOOKS,
     resolveHadithBook,
     ADHKAR,
+    fetchMawaziRates,
+    fetchNewsBlackRate,
+    callGemini,
+    GEMINI_MODELS,
 };
