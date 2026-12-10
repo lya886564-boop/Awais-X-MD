@@ -4,7 +4,7 @@
   "description": "AWAIS X MD - open-source multi-device WhatsApp bot for Node.js (Baileys 6.7.18) with 167 commands: Gemini AI chat, YouTube/TikTok/Instagram/Facebook/Twitter/MediaFire downloaders, Quran/Hadith/Dua/prayer times, anti-delete/anti-edit/anti-link, group management and stickers. Telegram, Terminal or Web Pair modes. Termux and VPS ready.",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
+    "start": "node --expose-gc index.js",
     "terminal": "node index.js --terminal",
     "telegram": "node index.js --telegram",
     "web": "node index.js --web",
@@ -75,6 +75,6 @@
     "jimp": "^1.6.0"
   },
   "engines": {
-        "node": ">=20.0.0"
+    "node": ">=20.0.0"
   }
 }

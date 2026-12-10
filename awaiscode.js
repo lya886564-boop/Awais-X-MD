@@ -5,6 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const axios = require('axios');
 const {
     CONFIG, loadConfig, saveConfig, getBotImg, getMenuSong,
@@ -24,6 +25,7 @@ try { Jimp = require('jimp').Jimp; } catch {}
 const yt = require('./lib/youtube');
 const ramadan = require('./lib/ramadan');
 const aiMemory = require('./lib/ai-memory');
+const { sendSectionsList, getInteractiveTapId } = require('./lib/interactive');
 const { toAudio, toSticker } = require('./lib/converter');
 const { buildSoundSticker, audioBufferToOpus, sendSoundSticker, injectWhatsAppExif, buildWhatsAppStickerMeta } = require('./lib/sound-sticker');
 
@@ -272,6 +274,14 @@ function getSectionMenu(query) {
     for (const c of cmds) out += `║ ◈ \`${smallCaps(c)}\`\n`;
     out += `╚══════════════════════✧\n\nاكتب .القائمة عشان تشوف كل الأقسام`;
     return out;
+}
+
+// نص الرسالة المقتبسة (لو المستخدم رد على رسالة) — لأي شكل (نص/صورة/تفاعلية)
+function getQuotedText(m) {
+    const qm = m.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    if (!qm) return '';
+    return qm.conversation || qm.extendedTextMessage?.text || qm.interactiveMessage?.body?.text
+        || qm.imageMessage?.caption || qm.listMessage?.description || '';
 }
 
 // ── تزيين الرسايل ──
@@ -1038,20 +1048,59 @@ if (!global.__awaisRamWatch) {
     global.__awaisRamWatch = setInterval(() => { try { autoCleanRam(); } catch {} }, 60 * 1000);
     if (global.__awaisRamWatch.unref) global.__awaisRamWatch.unref();
 }
+// ── مواصفات حقيقية (.إحصائيات / .تنظيف_الرام) ──
+// حد الرام الفعلي للحاوية من cgroup (Hostless بيدي 256MB) — مش رقم ثابت
+function getContainerMemLimitMB() {
+    try {
+        const v2 = fs.readFileSync('/sys/fs/cgroup/memory.max', 'utf8').trim();
+        if (v2 && v2 !== 'max') { const n = Number(v2); if (n > 0) return n / 1048576; }
+    } catch {}
+    try {
+        const v1 = fs.readFileSync('/sys/fs/cgroup/memory/memory.limit_in_bytes', 'utf8').trim();
+        const n = Number(v1);
+        if (n > 0 && n < 1e15) return n / 1048576;
+    } catch {}
+    return null;
+}
+function fmtUptimeSec(s) {
+    s = Math.floor(s);
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return d ? `${d} يوم و${h} ساعة` : h ? `${h} ساعة و${m} دقيقة` : `${m} دقيقة`;
+}
+// استدعاء جامع القمامة (GC) الحقيقي — بيرجع true لو اشتغل
+function forceGC() {
+    try {
+        if (typeof global.gc === 'function') { global.gc(); return true; }
+    } catch {}
+    try {
+        // لو البوت ما اتشغل بـ --expose-gc: فعّلها من v8 وشغلها في سياق جديد
+        const v8 = require('v8'), vm = require('vm');
+        v8.setFlagsFromString('--expose-gc');
+        const gc = vm.runInNewContext('gc');
+        if (typeof gc === 'function') { gc(); return true; }
+    } catch {}
+    return false;
+}
+
 async function handleCleanRam(sock, from, msg, isOwner) {
     if (!isOwner) { await sendText(sock, from, '🔒 الأمر ده للمالك بس', msg); return; }
     const before = process.memoryUsage();
     const r = cleanRamCaches('soft');
+    const gcRan = forceGC();
+    await new Promise(res => setTimeout(res, 300)); // مهلة لـ V8 يرجع الذاكرة للنظام
     const after = process.memoryUsage();
-    const freed = (before.heapUsed - after.heapUsed) / 1048576;
+    const freedRSS = (before.rss - after.rss) / 1048576;
+    const freedHeap = (before.heapUsed - after.heapUsed) / 1048576;
     let out = `🧹 *تنظيف الرام*\n\n`;
     out += `🗑️ رسائل قديمة اتمسحت: ${r.droppedMsgs} (خليت أحدث ${RAM_CACHE_KEEP} لكل جلسة)\n`;
     out += `🎮 ألعاب بايظة اتمسحت: ${r.droppedGames} • 🎙️ أصوات منتهية: ${r.droppedVoices}\n`;
-    out += `🎮 ألعاب نشطة: ${activeGames.size} (ما اتمسحت) • 🎙️ أصوات محفوظة: ${pendingStickerVoice.size}\n\n`;
-    out += `💾 قبل: ${fmtMB(before.heapUsed)} MB (إجمالي الرام: ${fmtMB(before.rss)} MB)\n`;
-    out += `💾 بعد: ${fmtMB(after.heapUsed)} MB (إجمالي الرام: ${fmtMB(after.rss)} MB)\n`;
-    if (freed > 0.5) out += `✅ اتوفرت ${freed.toFixed(1)} MB من الذاكرة\n`;
-    else out += `✅ الكاش اتنضف — الذاكرة هتتحرر تلقائياً لما يحتاجها النظام\n`;
+    out += `🎮 ألعاب نشطة: ${activeGames.size} (ما اتمسحت) • 🎙️ أصوات محفوظة: ${pendingStickerVoice.size}\n`;
+    out += `🧹 جامع القمامة (GC): ${gcRan ? 'اشتغل ✅' : 'غير مفعّل ❌ (شغّل البوت بـ --expose-gc)'}\n\n`;
+    out += `💾 قبل: RSS ${fmtMB(before.rss)} MB (Heap: ${fmtMB(before.heapUsed)} MB)\n`;
+    out += `💾 بعد: RSS ${fmtMB(after.rss)} MB (Heap: ${fmtMB(after.heapUsed)} MB)\n`;
+    if (freedRSS > 0.5) out += `✅ اتوفرت ${freedRSS.toFixed(1)} MB من الرام\n`;
+    else if (freedHeap > 0.5) out += `✅ اتوفرت ${freedHeap.toFixed(1)} MB من الـ Heap (الرام الكلية هتتحرر لما يحتاجها النظام)\n`;
+    else out += `ℹ️ ما في ذاكرة زيادة تتحرر هسه — الرام أصلاً نظيفة\n`;
     out += `\n⚙️ التنظيف التلقائي شغال: بينظف لما الرام توصل ${RAM_SOFT_MB}MB، وتنظيف قوي عند ${RAM_HARD_MB}MB`;
     await sendText(sock, from, out, msg);
 }
@@ -1060,13 +1109,24 @@ async function handleCleanRam(sock, from, msg, isOwner) {
 const BOT_STATS = { startedAt: Date.now(), messages: 0, commands: 0 };
 async function handleStats(sock, from, msg, sessionChatId) {
     const mem = process.memoryUsage();
+    const cpus = os.cpus();
+    const cpu = cpus[0] || {};
+    const limitMB = getContainerMemLimitMB() || 256;
+    const rssMB = mem.rss / 1048576;
     const settings = getSessionSettings(sessionChatId);
     const activeGroups = Array.isArray(settings.activeGroups) ? settings.activeGroups.length : 0;
     let cachedMsgs = 0;
     for (const m of sessionCaches.values()) cachedMsgs += m.size;
     let pendRem = 0;
     for (const l of reminders.values()) pendRem += l.length;
-    const out = decoBox('📊 إحصائيات البوت', `⏱️ مدة التشغيل: ${menuRuntime()}\n💾 الرام: ${fmtMB(mem.rss)} MB / 256 MB (Heap: ${fmtMB(mem.heapUsed)} MB)\n💬 رسائل مستلمة: ${BOT_STATS.messages}\n⌨️ أوامر: ${BOT_STATS.commands}\n👥 مجموعات مفعلة: ${activeGroups}\n🎮 ألعاب نشطة: ${activeGames.size}\n🗂️ رسائل محفوظة (منع الحذف): ${cachedMsgs}\n⏰ تذكيرات معلقة: ${pendRem}\n🧹 التنظيف التلقائي: عند ${RAM_SOFT_MB}MB (قوي عند ${RAM_HARD_MB}MB)`);
+    const out = decoBox('📊 إحصائيات البوت',
+        `🖥️ المعالج: ${cpu.model || 'غير معروف'}\n` +
+        `⚙️ الأنوية: ${cpus.length} • السرعة: ${cpu.speed ? cpu.speed + ' MHz' : '—'} • الحمل: ${os.loadavg().map(x => x.toFixed(2)).join(' / ')}\n` +
+        `💻 النظام: ${os.platform()} ${os.arch()} • Node ${process.version}\n` +
+        `💾 رام الجهاز: ${fmtMB(os.totalmem() - os.freemem())} / ${fmtMB(os.totalmem())} MB (فاضي: ${fmtMB(os.freemem())} MB)\n` +
+        `🤖 رام البوت: ${fmtMB(mem.rss)} / ${limitMB.toFixed(0)} MB (${Math.round(rssMB / limitMB * 100)}%) — Heap: ${fmtMB(mem.heapUsed)} / ${fmtMB(mem.heapTotal)} MB\n` +
+        `⏱️ مدة التشغيل: ${menuRuntime()} (النظام: ${fmtUptimeSec(os.uptime())})\n` +
+        `💬 رسائل مستلمة: ${BOT_STATS.messages}\n⌨️ أوامر: ${BOT_STATS.commands}\n👥 مجموعات مفعلة: ${activeGroups}\n🎮 ألعاب نشطة: ${activeGames.size}\n🗂️ رسائل محفوظة (منع الحذف): ${cachedMsgs}\n⏰ تذكيرات معلقة: ${pendRem}\n🧹 التنظيف التلقائي: عند ${RAM_SOFT_MB}MB (قوي عند ${RAM_HARD_MB}MB)`);
     await sendText(sock, from, out, msg);
 }
 
@@ -2881,8 +2941,10 @@ async function handleCommands(sock, msg, sessionChatId) {
     const senderN = sender.split('@')[0];
 
     // رد على قائمة تفاعلية (ضغطة على قسم/زر): واتساب بيبعت selectedRowId
-    // بدل نص عادي — بنعامله كأنه الأمر نفسه (مثلاً: .القائمة التنزيلات)
-    const text = msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId
+    // بدل نص عادي — بنعامله كأنه الأمر نفسه (مثلاً: .القائمة التنزيلات).
+    // الضغطة على زر single_select بتوصل interactiveResponseMessage (paramsJson).
+    const text = getInteractiveTapId(msg)
+        || msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId
         || msg.message?.buttonsResponseMessage?.selectedButtonId
         || msg.message?.conversation
         || msg.message?.extendedTextMessage?.text
@@ -2999,6 +3061,16 @@ async function handleCommands(sock, msg, sessionChatId) {
     // ── إعادة توجيه منشور قناة: تفاعل ❤️ + متابعة، بدون بادئة ──
     if (await handleForwardedChannel(sock, msg, from)) return true;
 
+    // ── رد برقم على رسالة القائمة: 1-16 بيفتح القسم (بديل لو زر الأقسام ما ظهر) ──
+    // لازم يكون رداً (اقتباس) على رسالة القائمة نفسها عشان ما يتعارض مع لعبة .رقم
+    if (!hasPrefix && /^\d{1,2}$/.test(cmd) && getQuotedText(msg).includes('قائمة بوت إيتاشي')) {
+        const n = parseInt(cmd, 10);
+        if (n >= 1 && n <= MENU_SECTIONS.length) {
+            const sec = getSectionMenu(MENU_SECTIONS[n - 1][0]);
+            if (sec) { await sendText(sock, from, sec, msg); return true; }
+        }
+    }
+
     // ── PERMISSIONS ──
     // Commands that change the bot's settings are for the OWNER only — رقم المالك 0120591509.
     // على بوت 8035 رسائل المالك من هاتفه ما بتكون fromMe، فالمالك يُعرف برقمه (isOwner)
@@ -3017,21 +3089,26 @@ async function handleCommands(sock, msg, sessionChatId) {
         const section = getSectionMenu(q);
         if (section) { await sendText(sock, from, section, msg); return true; }
         // قائمة تفاعلية (نظام الأقسام زي باقي البوتات): زر "الأقسام" بيفتح
-        // قائمة فيها كل قسم — تضغط على القسم وتشوف أوامره. لو الإرسال فشل
-        // (جهاز ما بيدعم القوائم)، بنرجع للقائمة العادية (صورة + نص).
+        // قائمة فيها كل قسم — تضغط على القسم وتشوف أوامره. الكود منسوخ من
+        // طريقة baileys_helper (lib/interactive.js) لأن Baileys 7 ما بيدعم
+        // الـ sections في sendMessage — كانت بتتبعت نص عادي والزر ما بيظهر.
+        // نص الرسالة فيه الأقسام مرقمة كمان، عشان لو الزر ما ظهر في جهازك
+        // ترد برقم القسم على الرسالة دي.
         const menuRows = MENU_SECTIONS.map(([title, cmds]) => ({
+            id: `.القائمة ${title}`,
             title: title.replace(/_/g, ' '),
-            rowId: `.القائمة ${title}`,
-            description: `${cmds.length} أمر — اضغط عشان تشوفها`
+            description: `${cmds.length} أمر`,
         }));
+        const numbered = MENU_SECTIONS.map(([title], i) => `${i + 1}. ${title.replace(/_/g, ' ')}`).join('\n');
+        const menuBody = `📋 *قائمة بوت إيتاشي*\n\n${numbered}\n\nاضغط على زر "الأقسام" تحت واختار القسم 👇\nأو رد برقم القسم على الرسالة دي، أو اكتب: .القائمة <اسم القسم>`;
         let listSent = false;
         try {
-            await sock.sendMessage(from, {
-                text: `📋 *قائمة بوت إيتاشي*\n\nاضغط على زر "الأقسام" تحت واختار القسم 👇\nأو اكتب: .القائمة <اسم القسم>`,
+            await sendSectionsList(sock, from, {
+                body: menuBody,
                 footer: '⚡ 𝐈𝐭𝐚𝐜𝐡𝐢 𝐌𝐃 BOT',
                 buttonText: 'الأقسام',
                 sections: [{ title: 'أقسام البوت', rows: menuRows }],
-            }, { quoted: msg });
+            });
             listSent = true;
         } catch {}
         if (!listSent) {
