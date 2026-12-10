@@ -103,6 +103,7 @@ function getSessionSettings(chatId) {
             aiChats: [],
             ramadanMode: false,
             ramadanCity: 'بورتسودان',
+            ramadanCountry: 'السودان',
             gamePoints: {}
         };
         let own = {};
@@ -3186,15 +3187,27 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── ISLAMIC EXTRAS ──
     if (command === 'prayertime' || command === 'prayer') {
-        const city = q || 'الخرطوم';
+        // .مواقيت <مدينة> — أي مدينة في العالم؛ الدولة اختيارية (.مواقيت مكة السعودية)
+        // وإن لم تُكتب الدولة تُخمَّن من المدينة المشهورة، وإلا السودان
+        const parts = (q || '').trim().split(/\s+/).filter(Boolean);
+        let city = 'الخرطوم', country = 'السودان';
+        if (parts.length) {
+            const last = parts[parts.length - 1];
+            if (parts.length > 1 && ramadan.COUNTRY_EN[last]) {
+                country = last;
+                city = parts.slice(0, -1).join(' ');
+            } else {
+                city = parts.join(' ');
+                country = ramadan.CITY_COUNTRY[city] || 'السودان';
+            }
+        }
         try {
-            const r = await axios.get(`https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=Sudan&method=5`, AX);
-            const d = r.data?.data;
-            const t = d?.timings;
+            const t = await ramadan.fetchTimings(city, country);
             if (!t) throw new Error('fail');
-            const h = d.date?.hijri;
+            const h = t.hijri;
             const hijri = h ? `\n\n🌙 ${h.day} ${h.month?.ar || ''} ${h.year} هـ` : '';
-            await sendText(sock, from, `🕌 *مواقيت الصلاة — ${city}*${hijri}\n\nالفجر: ${t.Fajr}\nالشروق: ${t.Sunrise}\nالظهر: ${t.Dhuhr}\nالعصر: ${t.Asr}\nالمغرب: ${t.Maghrib}\nالعشاء: ${t.Isha}`, msg);
+            const tm = t.timings;
+            await sendText(sock, from, `🕌 *مواقيت الصلاة — ${city}، ${t.countryAr || country}*${hijri}\n\nالفجر: ${tm.Fajr}\nالشروق: ${tm.Sunrise}\nالظهر: ${tm.Dhuhr}\nالعصر: ${tm.Asr}\nالمغرب: ${tm.Maghrib}\nالعشاء: ${tm.Isha}`, msg);
         } catch { await sendText(sock, from, '❌ تعذّر جلب مواقيت الصلاة', msg); }
         return true;
     }
@@ -3228,27 +3241,38 @@ async function handleCommands(sock, msg, sessionChatId) {
             return true;
         }
         if (low === 'مدن' || low === 'المدن') {
-            await sendText(sock, from, '🏙️ *مدن السودان للتنبيهات:*\n' + ramadan.CITIES.join('، ') + '\n\nغيّر المدينة بـ: .رمضان مدينة <اسم>\nمثال: .رمضان مدينة كسلا', msg);
+            await sendText(sock, from, '🏙️ *مدن السودان:*\n' + ramadan.CITIES.join('، ') + '\n\n🌍 *مدن العالم:*\n' + ramadan.WORLD_CITIES.join('، ') + '\n\nأو اكتب أي مدينة في العالم — مثال: .رمضان مدينة باريس\nلتغيير المدينة: .رمضان مدينة <اسم>\nلتغيير الدولة: .رمضان دولة <اسم>', msg);
             return true;
         }
         if (low.startsWith('مدينة ')) {
             const city = sub.slice('مدينة '.length).trim();
             if (!city) { await sendText(sock, from, '❌ مثال: .رمضان مدينة كسلا', msg); return true; }
             setSessionSetting(sessionChatId, 'ramadanCity', city);
-            await sendText(sock, from, '📍 تم ضبط مدينة تنبيهات رمضان: *' + city + '*', msg);
+            const cc = ramadan.CITY_COUNTRY[city];
+            if (cc) setSessionSetting(sessionChatId, 'ramadanCountry', cc);
+            const country = cc || settings.ramadanCountry || 'السودان';
+            await sendText(sock, from, '📍 تم ضبط مدينة تنبيهات رمضان: *' + city + '، ' + country + '*', msg);
+            return true;
+        }
+        if (low.startsWith('دولة ')) {
+            const country = sub.slice('دولة '.length).trim();
+            if (!country) { await sendText(sock, from, '❌ مثال: .رمضان دولة مصر', msg); return true; }
+            setSessionSetting(sessionChatId, 'ramadanCountry', country);
+            await sendText(sock, from, '🌍 تم ضبط دولة تنبيهات رمضان: *' + country + '*\nالمدينة الحالية: ' + (settings.ramadanCity || 'بورتسودان'), msg);
             return true;
         }
         // الحالة والعدّاد
         const st = ramadan.getRamadanStatus();
         const city = settings.ramadanCity || 'بورتسودان';
+        const country = settings.ramadanCountry || 'السودان';
         const mode = settings.ramadanMode ? 'مفعّل ✅' : 'متوقف 🔒';
         let head;
         if (st.phase === 'before') head = `🌙 *رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ*\nباقي *${st.daysUntil} يوم* على رمضان\nيبدأ 1 رمضان — الاثنين 8 فبراير 2027 (حسب تقويم أم القرى، والبداية الفعلية برؤية الهلال)`;
         else if (st.phase === 'during') head = `🌙 *رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ — اليوم ${st.dayOf}*\nباقي *${st.daysLeft} يوم* على نهايته\nينتهي 29 رمضان — الاثنين 8 مارس 2027، وعيد الفطر ≈ الثلاثاء 9 مارس`;
         else head = `🌙 انتهى رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ — تقبّل الله منا ومنكم\nرمضان القادم 1449هـ ≈ يناير 2028`;
-        const t = await ramadan.fetchTimings(city);
-        const times = t ? `\n\n🕌 *مواقيت اليوم — ${city}*\nالفجر (الإمساك): ${t.timings.Fajr}\nالمغرب (الإفطار): ${t.timings.Maghrib}` : '';
-        await sendText(sock, from, head + times + `\n\n📍 مدينة التنبيهات: ${city}\nوضع رمضان: ${mode}\n\nللتفعيل: .رمضان تفعيل\nلتغيير المدينة: .رمضان مدينة <اسم>`, msg);
+        const t = await ramadan.fetchTimings(city, country);
+        const times = t ? `\n\n🕌 *مواقيت اليوم — ${city}، ${t.countryAr || country}*\nالفجر (الإمساك): ${t.timings.Fajr}\nالمغرب (الإفطار): ${t.timings.Maghrib}` : '';
+        await sendText(sock, from, head + times + `\n\n📍 مدينة التنبيهات: ${city}، ${country}\nوضع رمضان: ${mode}\n\nللتفعيل: .رمضان تفعيل\nلتغيير المدينة: .رمضان مدينة <اسم>\nلتغيير الدولة: .رمضان دولة <اسم>`, msg);
         return true;
     }
 
