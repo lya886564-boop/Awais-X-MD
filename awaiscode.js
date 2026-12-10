@@ -22,6 +22,7 @@ let Jimp = null;
 try { Jimp = require('jimp').Jimp; } catch {}
 
 const yt = require('./lib/youtube');
+const ramadan = require('./lib/ramadan');
 const { toAudio, toSticker } = require('./lib/converter');
 const { buildSoundSticker, audioBufferToOpus, sendSoundSticker, injectWhatsAppExif, buildWhatsAppStickerMeta } = require('./lib/sound-sticker');
 
@@ -100,6 +101,8 @@ function getSessionSettings(chatId) {
             botImg: '',
             activeGroups: [],
             aiChats: [],
+            ramadanMode: false,
+            ramadanCity: 'بورتسودان',
             gamePoints: {}
         };
         let own = {};
@@ -196,7 +199,7 @@ const MENU_SECTIONS = [
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
     ["أدوات_المطور", ["تصفح","جوجل","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
-    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","قصص_الانبياء","قصة","السيرة"]],
+    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","رمضان","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
@@ -2508,7 +2511,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','اختر':'pick','اختار':'pick','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse','جوجل':'google','بحث':'google','google':'google',
-        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
+        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','رمضان':'ramadan','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
@@ -2681,6 +2684,13 @@ async function handleCommands(sock, msg, sessionChatId) {
     }
 
     // ── YOUTUBE ──
+    // في رمضان (ووضع رمضان مفعّل): تحميل الموسيقى والفيديو متوقف — الأشياء الحسنة (القرآن والأدعية) شغالة
+    if (['play', 'song', 'ytmp3'].includes(command) || ['video', 'ytv', 'ytmp4'].includes(command)) {
+        if (ramadan.musicBlocked(settings)) {
+            await sendText(sock, from, '🌙 *الموسيقى متوقفة في رمضان*\nتحميل الأغاني والفيديو متوقف أثناء شهر رمضان.\nيمكنك تحميل الأشياء الحسنة مثل القرآن والأدعية — جرّب .القرآن أو .دعاء', msg);
+            return true;
+        }
+    }
     if (['play', 'song', 'ytmp3'].includes(command)) {
         const mode = command === 'ytmp3' ? 'link' : 'name';
         await songDownload(sock, from, msg, q, mode);
@@ -3194,6 +3204,51 @@ async function handleCommands(sock, msg, sessionChatId) {
             const d = r.data?.data?.hijri;
             await sendText(sock, from, `🌙 *التاريخ الهجري*\n${d?.day} ${d?.month?.ar || d?.month?.en} ${d?.year} هـ\n${d?.weekday?.ar || d?.weekday?.en || ''}`, msg);
         } catch { await sendText(sock, from, '❌ فشل', msg); }
+        return true;
+    }
+
+    // ── رمضان: عدّاد تنازلي + تفعيل وضع رمضان + مدينة التنبيهات ──
+    // .رمضان — الحالة والعدّاد ومواقيت اليوم
+    // .رمضان تفعيل / .رمضان ايقاف — (للمالك فقط) حكمة كل ساعة + تنبيه قبل الأذان بـ 10 دقائق + تنبيه السحور قبل الفجر بساعة + إيقاف تحميل الموسيقى أثناء رمضان
+    // .رمضان مدينة <اسم> — مدينة التنبيهات (الافتراضية: بورتسودان)
+    // .رمضان مدن — قائمة المدن السودانية
+    if (command === 'ramadan') {
+        const sub = (q || '').trim();
+        const low = sub.toLowerCase();
+        if (['تفعيل', 'تشغيل', 'on'].includes(low)) {
+            if (!isFromMe) { await sendText(sock, from, '❌ وضع رمضان للمالك فقط.', msg); return true; }
+            setSessionSetting(sessionChatId, 'ramadanMode', true);
+            await sendText(sock, from, '🌙✅ *تم تفعيل وضع رمضان لهذا الرقم.*\n\n• حكمة + استغفار كل ساعة في المجموعات المفعلة\n• تنبيه قبل كل أذان بـ 10 دقائق\n• تنبيه السحور قبل الفجر بساعة\n• تحميل الموسيقى والفيديو متوقف أثناء رمضان\n\n📍 مدينة التنبيهات: ' + (settings.ramadanCity || 'بورتسودان') + ' — غيّرها بـ: .رمضان مدينة <اسم>\nللإيقاف: .رمضان ايقاف', msg);
+            return true;
+        }
+        if (['ايقاف', 'إيقاف', 'تعطيل', 'off'].includes(low)) {
+            if (!isFromMe) { await sendText(sock, from, '❌ وضع رمضان للمالك فقط.', msg); return true; }
+            setSessionSetting(sessionChatId, 'ramadanMode', false);
+            await sendText(sock, from, '🌙🔒 تم إيقاف وضع رمضان.', msg);
+            return true;
+        }
+        if (low === 'مدن' || low === 'المدن') {
+            await sendText(sock, from, '🏙️ *مدن السودان للتنبيهات:*\n' + ramadan.CITIES.join('، ') + '\n\nغيّر المدينة بـ: .رمضان مدينة <اسم>\nمثال: .رمضان مدينة كسلا', msg);
+            return true;
+        }
+        if (low.startsWith('مدينة ')) {
+            const city = sub.slice('مدينة '.length).trim();
+            if (!city) { await sendText(sock, from, '❌ مثال: .رمضان مدينة كسلا', msg); return true; }
+            setSessionSetting(sessionChatId, 'ramadanCity', city);
+            await sendText(sock, from, '📍 تم ضبط مدينة تنبيهات رمضان: *' + city + '*', msg);
+            return true;
+        }
+        // الحالة والعدّاد
+        const st = ramadan.getRamadanStatus();
+        const city = settings.ramadanCity || 'بورتسودان';
+        const mode = settings.ramadanMode ? 'مفعّل ✅' : 'متوقف 🔒';
+        let head;
+        if (st.phase === 'before') head = `🌙 *رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ*\nباقي *${st.daysUntil} يوم* على رمضان\nيبدأ 1 رمضان — الاثنين 8 فبراير 2027 (حسب تقويم أم القرى، والبداية الفعلية برؤية الهلال)`;
+        else if (st.phase === 'during') head = `🌙 *رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ — اليوم ${st.dayOf}*\nباقي *${st.daysLeft} يوم* على نهايته\nينتهي 29 رمضان — الاثنين 8 مارس 2027، وعيد الفطر ≈ الثلاثاء 9 مارس`;
+        else head = `🌙 انتهى رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ — تقبّل الله منا ومنكم\nرمضان القادم 1449هـ ≈ يناير 2028`;
+        const t = await ramadan.fetchTimings(city);
+        const times = t ? `\n\n🕌 *مواقيت اليوم — ${city}*\nالفجر (الإمساك): ${t.timings.Fajr}\nالمغرب (الإفطار): ${t.timings.Maghrib}` : '';
+        await sendText(sock, from, head + times + `\n\n📍 مدينة التنبيهات: ${city}\nوضع رمضان: ${mode}\n\nللتفعيل: .رمضان تفعيل\nلتغيير المدينة: .رمضان مدينة <اسم>`, msg);
         return true;
     }
 
