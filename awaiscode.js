@@ -244,6 +244,36 @@ function getFullMenu() {
     return out.trim();
 }
 
+// ── نظام الأقسام (زي باقي البوتات): .القائمة <اسم القسم> بتعرض قسم واحد بس ──
+// مثلاً: .القائمة تحميل — .القائمة يوتيوب — .القائمة اسلاميات — .القائمة العاب
+const SECTION_ALIASES = {
+    'تحميل': 'التنزيلات', 'تنزيل': 'التنزيلات', 'تنزيلات': 'التنزيلات',
+    'يوتيوب': 'يوتيوب', 'اغاني': 'يوتيوب', 'اغنيه': 'يوتيوب',
+    'ذكاء': 'الذكاء_الاصطناعي', 'ذكاءاصطناعي': 'الذكاء_الاصطناعي',
+    'اسلامي': 'إسلاميات', 'اسلاميات': 'إسلاميات', 'اسلامية': 'إسلاميات',
+    'انمي': 'ألعاب_أنمي', 'العاب': 'ألعاب', 'العاب_انمي': 'ألعاب_أنمي',
+    'رياضه': 'رياضة', 'رياضة': 'رياضة', 'مباريات': 'رياضة',
+    'مجموعه': 'المجموعات', 'مجموعات': 'المجموعات', 'قروب': 'المجموعات',
+    'حمايه': 'الحماية', 'حماية': 'الحماية',
+    'صور': 'صور', 'صوره': 'صور',
+    'ترفيه': 'ترفيه', 'مهام': 'مهام',
+    'عام': 'عام', 'دراسه': 'أدوات_الدراسة', 'مطور': 'أدوات_المطور',
+};
+function getSectionMenu(query) {
+    const q = String(query || '').trim();
+    if (!q) return null;
+    const norm = s => String(s || '').replace(/[_\s]+/g, '').toLowerCase();
+    const nq = norm(q);
+    const title = SECTION_ALIASES[nq] || null;
+    const hit = MENU_SECTIONS.find(([t]) => (title && norm(t) === norm(title)) || norm(t) === nq || norm(t).includes(nq) || nq.includes(norm(t)));
+    if (!hit) return null;
+    const [t, cmds] = hit;
+    let out = `╔═════ ⌈ *✦ ${t}* ⌋ ═════✧\n`;
+    for (const c of cmds) out += `║ ◈ \`${smallCaps(c)}\`\n`;
+    out += `╚══════════════════════✧\n\nاكتب .القائمة عشان تشوف كل الأقسام`;
+    return out;
+}
+
 // ── تزيين الرسايل ──
 // نفس ستايل القائمة (إطار ╔═ ⌈ ⌋) للردود المعلوماتية — العنوان مزخرف والجسم زي ما هو،
 // عشان أي اختبار بيدور على كلمات معينة يفضل شغال.
@@ -1924,11 +1954,42 @@ function fuzzyMatch(guess, accepted) {
         if (!t) continue;
         if (guess === t) return true;
         if (guess.length >= 3 && t.length >= 4 && (t.includes(guess) || guess.includes(t))) return true;
+        // حروف ناقصة (1-2) من نفس الإجابة: كل حروف إجابة المستخدم موجودة بنفس
+        // الترتيب في الإجابة الصحيحة — نفس القصد، تنحسب صح فوراً.
+        if (guess.length >= 4 && t.length - guess.length >= 1 && t.length - guess.length <= 2 && isSubsequence(guess, t)) return true;
         const maxLen = Math.max(guess.length, t.length);
-        const allowed = maxLen <= 4 ? 1 : Math.max(1, Math.floor(maxLen * 0.2));
+        const allowed = maxLen <= 3 ? 0 : maxLen <= 6 ? 1 : 2;
         if (Math.abs(guess.length - t.length) <= allowed && levenshtein(guess, t) <= allowed) return true;
     }
     return false;
+}
+
+// هل كل حروف small موجودة بنفس الترتيب في big (مع حروف ناقصة في النص)؟
+function isSubsequence(small, big) {
+    let j = 0;
+    for (let i = 0; i < big.length && j < small.length; i++) if (big[i] === small[j]) j++;
+    return j === small.length;
+}
+
+// خلط خيارات سؤال بحيث الإجابة الصحيحة ما تفضل على نفس الحرف (أ/ب/ج/د) سؤالين
+// ورا بعض — المستخدم طلب "مرة أ مرة ب مرة ج مرة د".
+// بترجع { options, correctIdx }؛ avoidIdx = حرف الإجابة الصحيحة في السؤال القبلي (-1 لو ما في).
+function shuffleOptions(options, correct, avoidIdx) {
+    const opts = [...options];
+    for (let i = opts.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [opts[i], opts[j]] = [opts[j], opts[i]];
+    }
+    let correctIdx = opts.indexOf(correct);
+    if (correctIdx < 0) return { options: opts, correctIdx };
+    if (avoidIdx !== undefined && avoidIdx !== null && avoidIdx >= 0 && correctIdx === avoidIdx && opts.length > 1) {
+        // بدّل الإجابة الصحيحة مع خيار تاني — الحرف بيتغير مضمون
+        let other = Math.floor(Math.random() * opts.length);
+        if (other === correctIdx) other = (other + 1) % opts.length;
+        [opts[correctIdx], opts[other]] = [opts[other], opts[correctIdx]];
+        correctIdx = other;
+    }
+    return { options: opts, correctIdx };
 }
 
 // أقرب مسافة إملائية بين التخمين والإجابات المقبولة — للتنبيه "قريب شديد!"
@@ -2315,13 +2376,11 @@ async function askQuizQuestion(sock, from, msg) {
             optionsAr = [...bank.options];
             correct = bank.options[bank.correct];
         }
-        const options = [...optionsAr];
-        for (let i = options.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [options[i], options[j]] = [options[j], options[i]];
-        }
+        const sh = shuffleOptions(optionsAr, correct, game.lastCorrectIdx);
+        const options = sh.options;
         game.answer = correct;
-        game.correctIdx = options.indexOf(correct);
+        game.correctIdx = sh.correctIdx;
+        game.lastCorrectIdx = sh.correctIdx;
         const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
         await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
         game.timer = setTimeout(async () => {
@@ -2345,7 +2404,7 @@ async function startQuizGame(sock, from, msg) {
         return;
     }
     await react(sock, msg, '🎌');
-    activeGames.set(from, { type: 'quiz', answer: '', correctIdx: -1, timer: null, advancing: false, startedAt: Date.now() });
+    activeGames.set(from, { type: 'quiz', answer: '', correctIdx: -1, lastCorrectIdx: -1, timer: null, advancing: false, startedAt: Date.now() });
     await askQuizQuestion(sock, from, msg);
 }
 
@@ -2421,16 +2480,14 @@ async function startQuizRoundGame(sock, from, msg) {
         if (items.length < QUIZ_ROUND_TOTAL) throw new Error('no questions');
         // عرب الأسئلة والإجابات (أفضل جهد — لو الترجمة ما اشتغلت يرجع الإنجليزي)
         const questions = [];
+        let prevIdx = -1;
         for (const item of items) {
             const correctEn = decodeHtmlEntities(item.correct_answer);
             const optionsEn = [correctEn, ...(item.incorrect_answers || []).map(decodeHtmlEntities)];
             const translated = await Promise.all([decodeHtmlEntities(item.question), ...optionsEn].map(translateToAr));
-            const options = translated.slice(1);
-            for (let i = options.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [options[i], options[j]] = [options[j], options[i]];
-            }
-            questions.push({ question: translated[0], options, correctIdx: options.indexOf(translated[1]), answer: translated[1] });
+            const sh = shuffleOptions(translated.slice(1), translated[1], prevIdx);
+            prevIdx = sh.correctIdx;
+            questions.push({ question: translated[0], options: sh.options, correctIdx: sh.correctIdx, answer: translated[1] });
         }
         const game = { type: 'quizround', questions, idx: -1, scores: {}, timer: null, advancing: false, startedAt: Date.now() };
         activeGames.set(from, game);
@@ -2509,11 +2566,12 @@ const ISLAMIC_QUIZ_QUESTIONS = [
 function pickIslamicQuizQuestions(n) {
     const pool = [...ISLAMIC_QUIZ_QUESTIONS];
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let prevIdx = -1;
     return pool.slice(0, n).map(item => {
-        const options = [...item.options];
-        for (let i = options.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [options[i], options[j]] = [options[j], options[i]]; }
         const answer = item.options[0];
-        return { question: item.q, options, correctIdx: options.indexOf(answer), answer };
+        const sh = shuffleOptions(item.options, answer, prevIdx);
+        prevIdx = sh.correctIdx;
+        return { question: item.q, options: sh.options, correctIdx: sh.correctIdx, answer };
     });
 }
 
@@ -2549,6 +2607,7 @@ function buildIslamicQuizQuestions(surahs, n) {
     const rndUnique = (arr, k, exclude) => shuffleArr(arr.filter(x => !exclude.has(x))).slice(0, k);
     const templates = ['ayahs', 'num', 'name', 'type', 'longest'];
     const out = [];
+    let prevIdx = -1;
     for (let i = 0; i < n * 3 && out.length < n; i++) {
         const t = templates[Math.floor(Math.random() * templates.length)];
         const s = rnd(list);
@@ -2585,7 +2644,17 @@ function buildIslamicQuizQuestions(surahs, n) {
             const options = shuffleArr(four.map(x => x.name));
             q = { question: 'أي سورة من هذه أطول (أكثر آيات)؟', options, correctIdx: options.indexOf(best.name), answer: best.name };
         }
-        if (q) out.push(q);
+        if (q) {
+            // الإجابة الصحيحة ما تفضل على نفس الحرف سؤالين ورا بعض
+            if (q.correctIdx === prevIdx && q.options.length > 1) {
+                let other = Math.floor(Math.random() * q.options.length);
+                if (other === q.correctIdx) other = (other + 1) % q.options.length;
+                [q.options[q.correctIdx], q.options[other]] = [q.options[other], q.options[q.correctIdx]];
+                q.correctIdx = other;
+            }
+            prevIdx = q.correctIdx;
+            out.push(q);
+        }
     }
     return out.length ? out : null;
 }
@@ -2940,6 +3009,9 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── GENERAL ──
     if (command === 'menu' || command === 'help') {
+        // قسم واحد بس؟ .القائمة تحميل — .القائمة يوتيوب ... (نظام الأقسام)
+        const section = getSectionMenu(q);
+        if (section) { await sendText(sock, from, section, msg); return true; }
         // Image hamesha show hogi (this number's banner -> shared default -> local assets/menu.jpg -> default URL)
         const botImg = settings.botImg || getBotImg();
         const localImg = path.join(__dirname, 'assets', 'menu.jpg');
@@ -3065,8 +3137,18 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'stats') { await handleStats(sock, from, msg, sessionChatId); return true; }
     if (command === 'remind') { await handleRemind(sock, from, msg, q); return true; }
     if (command === 'ping') {
+        // قياس حقيقي: زمن إرسال رسالة فعلية لواتساب (قبل كده كان بيحسب 0 لأنه
+        // كان بيقيس قبل الإرسال أصلاً). بنبعت "جارٍ القياس..." وبعدين نعدلها
+        // بالرقم الحقيقي؛ ولو التعديل فشل بنبعت الرقم في رسالة جديدة.
         const start = Date.now();
-        await sendText(sock, from, `🏓 بونغ! ${Date.now() - start} مللي ثانية`, msg);
+        let sent = null;
+        try { sent = await sock.sendMessage(from, { text: '🏓 بونغ! جارٍ القياس...' }, { quoted: msg }); } catch {}
+        const ms = Date.now() - start;
+        const body = `🏓 بونغ! ${ms} مللي ثانية`;
+        if (sent && sent.key) {
+            try { await sock.sendMessage(from, { text: body + CONFIG.BOT_FOOTER, edit: sent.key }); return true; } catch {}
+        }
+        await sendText(sock, from, body, msg);
         return true;
     }
     if (command === 'runtime') {
@@ -4472,4 +4554,8 @@ module.exports = {
     // للاختبارات: فحص إجابات الألعاب (حروف أ/ب/ج/د)
     checkGameGuess,
     activeGames,
+    // للاختبارات: مطابقة الإجابات المرنة + خلط الخيارات + قائمة قسم واحد
+    fuzzyMatch,
+    shuffleOptions,
+    getSectionMenu,
 };
