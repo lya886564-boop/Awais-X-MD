@@ -1741,15 +1741,18 @@ function isIdentityQuestion(text) {
 // Google models retire karta rehta hai, isliye ek ki jagah list use hoti hai:
 // jo model band/limit pe ho bot khud agle pe chala jata hai, aur jo chal gaya wo yaad rakhta hai.
 // Apna model pehle chalana ho to .env mein daalo:  GEMINI_MODEL=model-name
+// تحديث 2026-12-10: جوجل أوقفت موديلات 2.5 للمستخدمين الجدد (1 ديسمبر 2026) —
+// البديل الرسمي اللي جوجل نفسها سمّته في رسالة الخطأ هو gemini-3.5-flash-lite،
+// وgemini-3-flash-preview احتياطي. موديلات 2.5 اتشالت من القائمة.
 const GEMINI_MODELS = [
-    'gemini-3-flash-preview',
-    'gemini-2.5-flash',
-    'gemini-2.5-flash-lite'
+    'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview'
 ];
 let geminiGoodModel = null; // last model jo kaam kiya
 
 async function callGemini(apiKey, userText, opts) {
     opts = opts || {};
+    const post = opts.httpPost || axios.post;
     const models = [...new Set([geminiGoodModel, process.env.GEMINI_MODEL, ...GEMINI_MODELS].filter(Boolean))];
     const body = {
         system_instruction: { parts: [{ text: opts.systemText || AI_SYSTEM }] },
@@ -1763,7 +1766,7 @@ async function callGemini(apiKey, userText, opts) {
     let lastHttpErr = null, sawEmpty = false;
     for (const model of models) {
         try {
-            const r = await axios.post(
+            const r = await post(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
                 body,
                 { timeout: 45000, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey } }
@@ -1785,8 +1788,11 @@ async function callGemini(apiKey, userText, opts) {
             lastHttpErr = e;
             // Key hi galat ho to doosre models try karne ka faida nahi
             if (/API key not valid|API_KEY_INVALID|API key expired/i.test(raw)) throw e;
+            // الموديل متقاعد/غير متاح (حتى لو الخطأ 400) -> جرّب الموديل البعده، ما توقف
+            // (خطأ "no longer available" بيجي 400، والكود القديم كان بيوقف عنده)
+            const modelGone = /no longer available|not found|has been removed|deprecated|is not available|not supported/i.test(raw);
             // Model band (404) / limit (429) / permission (403) / server (5xx) -> agla model; baaki (timeout, 400) -> ruk jao
-            if (![403, 404, 429, 500, 502, 503, 504].includes(status)) throw e;
+            if (!modelGone && ![403, 404, 429, 500, 502, 503, 504].includes(status)) throw e;
         }
     }
     if (lastHttpErr && !sawEmpty) throw lastHttpErr;
@@ -4445,4 +4451,6 @@ module.exports = {
     ADHKAR,
     fetchMawaziRates,
     fetchNewsBlackRate,
+    callGemini,
+    GEMINI_MODELS,
 };
