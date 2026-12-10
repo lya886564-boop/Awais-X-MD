@@ -684,6 +684,7 @@ const AR_TEAMS = {
     'AZ Alkmaar': 'ألكمار', 'AZ': 'ألكمار', 'FC Utrecht': 'أوتريخت', 'Utrecht': 'أوتريخت', 'FC Twente': 'تفينتي', 'Twente': 'تفينتي', 'Sparta Rotterdam': 'سبارتا روتردام', 'SC Heerenveen': 'هيرنفين', 'Heerenveen': 'هيرنفين', 'NEC Nijmegen': 'نيميخن', 'Go Ahead Eagles': 'غو أهيد إيغلز', 'FC Groningen': 'غرونينغن', 'Groningen': 'غرونينغن', 'PEC Zwolle': 'زفوله', 'Fortuna Sittard': 'فورتونا سيتارد',
     'SC Braga': 'براغا', 'Braga': 'براغا', 'Vitória Guimarães': 'فيتوريا غيماريش', 'Vitória SC': 'فيتوريا غيماريش', 'Boavista': 'بوافيستا', 'FC Famalicão': 'فاماليكاو', 'Famalicão': 'فاماليكاو', 'Estoril Praia': 'إستوريل', 'Estoril': 'إستوريل', 'Gil Vicente': 'جيل فيسنتي', 'Moreirense': 'موريرينسي', 'Santa Clara': 'سانتا كلارا', 'Nacional': 'ناسيونال', 'FC Arouca': 'أروكا', 'Arouca': 'أروكا', 'Rio Ave': 'ريو آفي',
     'Trabzonspor': 'طرابزون سبور', 'Başakşehir': 'باشاك شهير', 'İstanbul Başakşehir': 'باشاك شهير', 'Samsunspor': 'سامسون سبور', 'Antalyaspor': 'أنطاليا سبور', 'Konyaspor': 'قونيا سبور', 'Sivasspor': 'سيفاس سبور', 'Çaykur Rizespor': 'ريزا سبور', 'Rizespor': 'ريزا سبور', 'Gaziantep FK': 'غازي عنتاب', 'Gaziantep': 'غازي عنتاب', 'Kayserispor': 'قيصري سبور', 'Alanyaspor': 'ألانيا سبور',
+    'Inter Milan': 'إنتر ميلان', 'Internazionale': 'إنتر ميلان', 'LASK Linz': 'لاسك لينز', 'LASK': 'لاسك لينز', 'Fenerbahce': 'فنربخشة', 'Bodo/Glimt': 'بودو غليمت', 'FC Porto': 'بورتو',
     'Shakhtar Donetsk': 'شاختار', 'Dinamo Zagreb': 'دينامو زغرب', 'Red Star Belgrade': 'النجم الأحمر', 'Crvena Zvezda': 'النجم الأحمر', 'Young Boys': 'يونغ بويز', 'BSC Young Boys': 'يونغ بويز', 'Club Brugge': 'كلوب بروج', 'Slovan Bratislava': 'سلوفان براتيسلافا', 'Sparta Prague': 'سبارتا براغ', 'Sturm Graz': 'شتورم غراتس', 'Salzburg': 'سالزبورغ', 'RB Salzburg': 'سالزبورغ', 'Qarabag': 'قره باغ', 'Qarabağ': 'قره باغ', 'Bodø/Glimt': 'بودو غليمت', 'Union Saint-Gilloise': 'يونيون سانت جيلواز',
     'PAOK': 'باوك', 'Olympiacos': 'أولمبياكوس', 'Panathinaikos': 'باناثينايكوس', 'FCSB': 'ستيوا بوخارست', 'Ferencváros': 'فرينتسفاروش', 'Ludogorets': 'لودوغوريتس', 'Midtjylland': 'ميتييلاند',
 };
@@ -747,22 +748,23 @@ async function handleMatches(sock, from, msg, q) {
         await sendText(sock, from, `⚽ *${lg[1]} — ${d}*\n\n${lines.join(`\n${MATCH_DIVIDER}\n`)}`, msg);
         return;
     }
-    // مباريات اليوم من الدوريات الكبيرة — مرتبة: قسم (جارية/اليوم/القادمة) ← دوري ← مباراة
+    // مباريات اليوم من الدوريات الكبيرة — مرتبة: جارية ← قادمة ← انتهت،
+    // وكل قسم جواه الدوريات. (قبل كده المنتهية كانت بتتخلط مع القادمة في قسم "اليوم".)
     const codes = [['eng.1', 'الإنجليزي'], ['esp.1', 'الإسباني'], ['ita.1', 'الإيطالي'], ['ger.1', 'الألماني'], ['fra.1', 'الفرنسي'], ['uefa.champions', 'الأبطال'], ['ned.1', 'الهولندي']];
     const results = await Promise.allSettled(codes.map(([c]) => espnScoreboard(c)));
-    const today = dayCAT(new Date().toISOString());
-    const sections = { live: new Map(), today: new Map(), upcoming: new Map() };
+    const sections = { live: new Map(), upcoming: new Map(), finished: new Map() };
     const pushTo = (map, lgName, s) => { if (!map.has(lgName)) map.set(lgName, []); map.get(lgName).push(s); };
     results.forEach((r, i) => {
         if (r.status !== 'fulfilled' || !r.value) return;
         const lgName = codes[i][1];
-        for (const ev of r.value.events || []) {
+        const evs = (r.value.events || []).slice().sort((a, b) => new Date(a.date) - new Date(b.date));
+        for (const ev of evs) {
             const st = ev.status?.type?.state;
             const s = fmtMatch(ev);
             if (!s) continue;
             if (st === 'in') pushTo(sections.live, lgName, s);
-            else if (dayCAT(ev.date) === today) pushTo(sections.today, lgName, s);
             else if (st === 'pre') pushTo(sections.upcoming, lgName, s);
+            else if (st === 'post') pushTo(sections.finished, lgName, s);
         }
     });
     const renderSection = (title, map, limit) => {
@@ -780,11 +782,9 @@ async function handleMatches(sock, from, msg, q) {
     };
     let out = `⚽ *مباريات اليوم — ${dateStrCAT(new Date().toISOString())}*`;
     out += renderSection('\n🔴 *جارية الآن*', sections.live, 10);
-    out += renderSection('\n📅 *اليوم*', sections.today, 10);
-    if (!sections.live.size && !sections.today.size) {
-        out += renderSection('\n⏭️ *القادمة*', sections.upcoming, 8);
-        if (!sections.upcoming.size) out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
-    }
+    out += renderSection('\n⏭️ *القادمة*', sections.upcoming, 8);
+    out += renderSection('\n✅ *انتهت*', sections.finished, 6);
+    if (!sections.live.size && !sections.upcoming.size && !sections.finished.size) out += '\nما في مباريات اليوم في الدوريات الكبيرة.';
     out += `\n\nلدوري معين: .مباريات انجليزي\nللترتيب: .ترتيب_الدوري انجليزي`;
     await sendText(sock, from, out, msg);
 }
@@ -2534,15 +2534,30 @@ async function handleCommands(sock, msg, sessionChatId) {
         try { await sock.sendPresenceUpdate('composing', from); } catch {}
     }
 
+    // واتساب بقى يستخدم LID (معرّف مرتبط) لبعض المشاركين في القروبات —
+    // رقم الهاتف وحده ما بيكفي لمطابقة المشرفين (ده سبب شائع إن البوت
+    // "ما مشرف" وهو مشرف فعلاً). بنقارن كل المعرّفات المتاحة (رقم + LID).
+    const _jidNorm = require('@whiskeysockets/baileys').jidNormalizedUser;
+    const collectIds = (u) => {
+        const out = new Set();
+        if (!u) return out;
+        const ids = typeof u === 'string' ? [u] : [u.id, u.lid, u.participant, u.participantAlt].filter(Boolean);
+        for (const x of ids) { try { out.add(_jidNorm(x)); } catch {} }
+        return out;
+    };
+    const sameParticipant = (a, b) => {
+        const A = collectIds(a), B = collectIds(b);
+        for (const x of A) if (B.has(x)) return true;
+        return false;
+    };
     // Group meta
     let meta = null, admins = [], botAdmin = false, isAdmin = false, allJids = [];
     if (isGroup) {
         try {
             meta = await sock.groupMetadata(from);
             admins = meta.participants.filter(p => p.admin);
-            const botJid = sock.user?.id ? require('@whiskeysockets/baileys').jidNormalizedUser(sock.user.id) : '';
-            botAdmin = admins.some(a => require('@whiskeysockets/baileys').jidNormalizedUser(a.id) === botJid);
-            isAdmin = isFromMe || admins.some(a => require('@whiskeysockets/baileys').jidNormalizedUser(a.id) === require('@whiskeysockets/baileys').jidNormalizedUser(sender));
+            botAdmin = admins.some(a => sameParticipant(a, sock.user));
+            isAdmin = isFromMe || admins.some(a => sameParticipant(a, { id: sender, participantAlt: msg.key.participantAlt }));
             allJids = meta.participants.map(p => p.id);
         } catch {}
     }
@@ -2858,7 +2873,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         if (command === 'kick') {
             const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
             if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
-            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان يطرد', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت ما مشرف في القروب ده.\nخلّي أحد المشرفين يرقي البوت لمشرف من إعدادات القروب، وبعدها الأمر حيشتغل.', msg); return true; }
             try {
                 await sock.groupParticipantsUpdate(from, [target], 'remove');
                 await sendText(sock, from, `🚫 تم طرد @${target.split('@')[0]}!`, msg);
@@ -2892,7 +2907,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         if (command === 'promote') {
             const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
             if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
-            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان يرقي', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت ما مشرف في القروب ده.\nخلّي أحد المشرفين يرقي البوت لمشرف من إعدادات القروب، وبعدها الأمر حيشتغل.', msg); return true; }
             try {
                 await sock.groupParticipantsUpdate(from, [target], 'promote');
                 await sendText(sock, from, `⬆️ تمت ترقية @${target.split('@')[0]} إلى مشرف`, msg);
@@ -2902,7 +2917,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         if (command === 'demote') {
             const target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
             if (!target) { await sendText(sock, from, '❌ اذكر مستخدماً (منشن، أو رد على رسالته، أو اكتب رقمه)', msg); return true; }
-            if (!botAdmin) { await sendText(sock, from, '❌ البوت لازم يكون مشرف عشان ينزل مشرف', msg); return true; }
+            if (!botAdmin) { await sendText(sock, from, '❌ البوت ما مشرف في القروب ده.\nخلّي أحد المشرفين يرقي البوت لمشرف من إعدادات القروب، وبعدها الأمر حيشتغل.', msg); return true; }
             try {
                 await sock.groupParticipantsUpdate(from, [target], 'demote');
                 await sendText(sock, from, `⬇️ تم تنزيل @${target.split('@')[0]} من الإشراف`, msg);
@@ -3838,8 +3853,44 @@ async function handleWallpaper(sock, from, msg, q) {
             const r = await axios.get('https://open.er-api.com/v6/latest/USD', AX);
             const rates = r.data?.rates || {};
             const out = ['SDG', 'SAR', 'AED', 'EGP', 'EUR'].map(c => rates[c] ? `1 دولار = ${rates[c]} ${c}` : null).filter(Boolean);
-            if (!out.length) throw new Error('no rates');
-            await sendText(sock, from, `💵 *سعر الدولار اليوم*\n\n${out.join('\n')}`, msg);
+            // السوق السوداء (الموازي): آخر سعر منشور في الأخبار — الرقم الرسمي
+            // (449 جنيه) ما بيعكس سعر الشارع، فبنجيب آخر خبر فيه رقم.
+            // نتائج البحث مرتبة بالأهمية مش بالتاريخ، فبنجمع المرشحين من
+            // بحثين وبناخد أحدث خبر فيه سعر، وبنعرض تاريخه عشان يبان قدمه.
+            let black = '';
+            try {
+                const cands = [];
+                const clean = s => (s || '').replace(/<!\[CDATA\[/g, '').replace(/\]\]>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+                for (const qq of ['سعر الدولار في السودان اليوم', 'سعر الدولار في السودان السوق السوداء']) {
+                    try {
+                        const n = await axios.get(`https://news.google.com/rss/search?q=${encodeURIComponent(qq)}&hl=ar&gl=EG&ceid=EG:ar`, { ...AX, timeout: 12000 });
+                        const xml = String(n.data || '');
+                        const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8);
+                        for (const m of items) {
+                            const title = clean((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1]);
+                            const pub = (m[1].match(/<pubDate>([^<]+)<\/pubDate>/) || [])[1] || '';
+                            const src = (title.split(' - ').pop() || '').trim();
+                            let num = null;
+                            let mm = title.match(/([\d,]+)\s*ألف\s*جنيه/);
+                            if (mm) num = parseFloat(mm[1].replace(/,/g, '')) * 1000;
+                            if (!num) { mm = title.match(/([\d,]+)\s*جنيه/); if (mm) num = parseFloat(mm[1].replace(/,/g, '')); }
+                            if (!num) { mm = title.match(/\(([\d,]+)\)\s*مقابل الدولار/); if (mm) num = parseFloat(mm[1].replace(/,/g, '')); }
+                            if (num && num >= 100 && num <= 100000) {
+                                const d = pub ? new Date(pub) : null;
+                                cands.push({ num, src, title, date: d && !isNaN(d) ? d : null });
+                            }
+                        }
+                    } catch {}
+                }
+                cands.sort((a, b) => (b.date ? b.date.getTime() : 0) - (a.date ? a.date.getTime() : 0));
+                const best = cands[0];
+                if (best) {
+                    const dateStr = best.date ? ` — ${best.date.getDate()}/${best.date.getMonth() + 1}` : '';
+                    black = `\n\n🏴 *السوق السوداء (موازي):* ${best.num.toLocaleString('en-US')} جنيه للدولار\n(حسب ${best.src}${dateStr}: "${best.title.slice(0, 80)}")`;
+                }
+            } catch {}
+            if (!out.length && !black) throw new Error('no rates');
+            await sendText(sock, from, `💵 *سعر الدولار اليوم*\n\n${out.join('\n')}${black}\n\n📌 الأول سعر رسمي؛ والسوق السوداء بتتغير خلال اليوم وبتختلف من مكان لمكان.`, msg);
         } catch { await sendText(sock, from, '❌ فشل جلب سعر الدولار', msg); }
         return true;
     }
