@@ -244,6 +244,13 @@ function getFullMenu() {
     return out.trim();
 }
 
+// ── تزيين الرسايل ──
+// نفس ستايل القائمة (إطار ╔═ ⌈ ⌋) للردود المعلوماتية — العنوان مزخرف والجسم زي ما هو،
+// عشان أي اختبار بيدور على كلمات معينة يفضل شغال.
+function decoBox(title, body) {
+    return `╔═════ ⌈ *✦ ${title}* ⌋ ═════✧\n${body}\n╚══════════════════════✧`;
+}
+
 // ── YOUTUBE HELPERS (from original) ───────────────
 let ytActive = 0;
 
@@ -529,12 +536,18 @@ async function handleWebSS(sock, from, msg, url) {
         await sendText(sock, from, '❌ أدخل الرابط!\n*مثال:* .webss https://google.com', msg);
         return;
     }
-    // Use free screenshot API
+    // لقطة شاشة مجانية بدون مفتاح (thum.io) — مفتاح apiflash التجريبي (demo)
+    // مات، والبوت كان بيفشل بـ "Failed to fetch stream" (2026-12-10).
+    // بنجيب الصورة كـ buffer أولاً ونتأكد إنها فعلاً صورة قبل ما نرسلها.
     try {
         await react(sock, msg, '📸');
-        const ssUrl = `https://api.apiflash.com/v1/urltoimage?access_key=demo&url=${encodeURIComponent(url)}&format=jpeg`;
+        const ssUrl = `https://image.thum.io/get/width/1200/${url}`;
+        const r = await axios.get(ssUrl, { ...AX, responseType: 'arraybuffer', timeout: 60000 });
+        const buf = Buffer.from(r.data);
+        const isImg = buf.length > 1000 && ((buf[0] === 0xFF && buf[1] === 0xD8) || (buf[0] === 0x89 && buf[1] === 0x50));
+        if (!isImg) throw new Error('خدمة اللقطات ما رجعت صورة');
         await sock.sendMessage(from, {
-            image: { url: ssUrl },
+            image: buf,
             caption: `📸 لقطة شاشة للموقع ${url}\n${CONFIG.POWERED_BY}`
         }, { quoted: msg });
     } catch (e) {
@@ -1023,7 +1036,7 @@ async function handleStats(sock, from, msg, sessionChatId) {
     for (const m of sessionCaches.values()) cachedMsgs += m.size;
     let pendRem = 0;
     for (const l of reminders.values()) pendRem += l.length;
-    const out = `📊 *إحصائيات البوت*\n\n⏱️ مدة التشغيل: ${menuRuntime()}\n💾 الرام: ${fmtMB(mem.rss)} MB / 256 MB (Heap: ${fmtMB(mem.heapUsed)} MB)\n💬 رسائل مستلمة: ${BOT_STATS.messages}\n⌨️ أوامر: ${BOT_STATS.commands}\n👥 مجموعات مفعلة: ${activeGroups}\n🎮 ألعاب نشطة: ${activeGames.size}\n🗂️ رسائل محفوظة (منع الحذف): ${cachedMsgs}\n⏰ تذكيرات معلقة: ${pendRem}\n🧹 التنظيف التلقائي: عند ${RAM_SOFT_MB}MB (قوي عند ${RAM_HARD_MB}MB)`;
+    const out = decoBox('📊 إحصائيات البوت', `⏱️ مدة التشغيل: ${menuRuntime()}\n💾 الرام: ${fmtMB(mem.rss)} MB / 256 MB (Heap: ${fmtMB(mem.heapUsed)} MB)\n💬 رسائل مستلمة: ${BOT_STATS.messages}\n⌨️ أوامر: ${BOT_STATS.commands}\n👥 مجموعات مفعلة: ${activeGroups}\n🎮 ألعاب نشطة: ${activeGames.size}\n🗂️ رسائل محفوظة (منع الحذف): ${cachedMsgs}\n⏰ تذكيرات معلقة: ${pendRem}\n🧹 التنظيف التلقائي: عند ${RAM_SOFT_MB}MB (قوي عند ${RAM_HARD_MB}MB)`);
     await sendText(sock, from, out, msg);
 }
 
@@ -3526,7 +3539,7 @@ async function handleCommands(sock, msg, sessionChatId) {
             const h = t.hijri;
             const hijri = h ? `\n\n🌙 ${h.day} ${h.month?.ar || ''} ${h.year} هـ` : '';
             const tm = t.timings;
-            await sendText(sock, from, `🕌 *مواقيت الصلاة — ${city}، ${t.countryAr || country}*${hijri}\n\nالفجر: ${tm.Fajr}\nالشروق: ${tm.Sunrise}\nالظهر: ${tm.Dhuhr}\nالعصر: ${tm.Asr}\nالمغرب: ${tm.Maghrib}\nالعشاء: ${tm.Isha}`, msg);
+            await sendText(sock, from, decoBox(`🕌 مواقيت الصلاة — ${city}، ${t.countryAr || country}`, `${hijri ? hijri.trim() + '\n\n' : ''}الفجر: ${tm.Fajr}\nالشروق: ${tm.Sunrise}\nالظهر: ${tm.Dhuhr}\nالعصر: ${tm.Asr}\nالمغرب: ${tm.Maghrib}\nالعشاء: ${tm.Isha}`), msg);
         } catch { await sendText(sock, from, '❌ تعذّر جلب مواقيت الصلاة', msg); }
         return true;
     }
@@ -3534,7 +3547,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         try {
             const r = await axios.get('https://api.aladhan.com/v1/gToH', AX);
             const d = r.data?.data?.hijri;
-            await sendText(sock, from, `🌙 *التاريخ الهجري*\n${d?.day} ${d?.month?.ar || d?.month?.en} ${d?.year} هـ\n${d?.weekday?.ar || d?.weekday?.en || ''}`, msg);
+            await sendText(sock, from, decoBox('🌙 التاريخ الهجري', `${d?.day} ${d?.month?.ar || d?.month?.en} ${d?.year} هـ\n${d?.weekday?.ar || d?.weekday?.en || ''}`), msg);
         } catch { await sendText(sock, from, '❌ فشل', msg); }
         return true;
     }
@@ -3616,7 +3629,10 @@ async function handleCommands(sock, msg, sessionChatId) {
         }
         const t = await ramadan.fetchTimings(city, country);
         const times = t ? `\n\n🕌 *مواقيت اليوم — ${city}، ${t.countryAr || country}*\nالفجر (الإمساك): ${t.timings.Fajr}\nالمغرب (الإفطار): ${t.timings.Maghrib}` : '';
-        await sendText(sock, from, head + times + `\n\n📍 مدينة التنبيهات: ${city}، ${country}\nوضع رمضان: ${mode}\nالتنبيهات: ${reminders}\n\nللتفعيل: .رمضان تفعيل\nلإيقاف التنبيهات بس: .رمضان تنبيهات ايقاف\nلتغيير المدينة: .رمضان مدينة <اسم>\nلتغيير الدولة: .رمضان دولة <اسم>`, msg);
+        const headLines = head.split('\n');
+        const headTitle = headLines[0].replace(/\*/g, '').trim();
+        const headRest = headLines.slice(1).join('\n');
+        await sendText(sock, from, decoBox(headTitle, `${headRest}${times}\n\n📍 مدينة التنبيهات: ${city}، ${country}\nوضع رمضان: ${mode}\nالتنبيهات: ${reminders}\n\nللتفعيل: .رمضان تفعيل\nلإيقاف التنبيهات بس: .رمضان تنبيهات ايقاف\nلتغيير المدينة: .رمضان مدينة <اسم>\nلتغيير الدولة: .رمضان دولة <اسم>`), msg);
         return true;
     }
 
@@ -4293,7 +4309,7 @@ async function handleWallpaper(sock, from, msg, q) {
             const c = r.data?.current;
             if (!c) throw new Error('no weather');
             const DESC = { 0: 'صافي ☀️', 1: 'صافي غالباً 🌤️', 2: 'غائم جزئياً ⛅', 3: 'غائم ☁️', 45: 'ضباب 🌫️', 48: 'ضباب متجمد 🌫️', 51: 'رذاذ خفيف 🌦️', 53: 'رذاذ 🌦️', 55: 'رذاذ كثيف 🌦️', 61: 'مطر خفيف 🌧️', 63: 'مطر 🌧️', 65: 'مطر غزير 🌧️', 71: 'ثلج خفيف 🌨️', 73: 'ثلج 🌨️', 75: 'ثلج كثيف 🌨️', 80: 'زخات مطر 🌧️', 81: 'زخات مطر 🌧️', 82: 'زخات مطر غزيرة 🌧️', 95: 'عاصفة رعدية ⛈️', 96: 'عاصفة رعدية مع برد ⛈️', 99: 'عاصفة رعدية مع برد ⛈️' };
-            await sendText(sock, from, `🌤️ *الطقس — ${name}*\nالحالة: ${DESC[c.weather_code] || '—'}\nالحرارة: ${c.temperature_2m}°م (إحساس ${c.apparent_temperature}°م)\nالرطوبة: ${c.relative_humidity_2m}%\nالرياح: ${c.wind_speed_10m} كم/س`, msg);
+            await sendText(sock, from, decoBox(`🌤️ الطقس — ${name}`, `الحالة: ${DESC[c.weather_code] || '—'}\nالحرارة: ${c.temperature_2m}°م (إحساس ${c.apparent_temperature}°م)\nالرطوبة: ${c.relative_humidity_2m}%\nالرياح: ${c.wind_speed_10m} كم/س`), msg);
         } catch { await sendText(sock, from, '❌ ما لقيت المدينة دي أو فشل جلب الطقس — جرب: .طقس الخرطوم', msg); }
         return true;
     }
@@ -4313,7 +4329,7 @@ async function handleWallpaper(sock, from, msg, q) {
                 const link = clean((m[1].match(/<link>([\s\S]*?)<\/link>/) || [])[1]);
                 return `${i + 1}. *${title}*\n${link}`;
             });
-            await sendText(sock, from, `📰 *${query ? `أخبار عن: ${query}` : 'أهم الأخبار'}*\n\n${out.join('\n\n')}`, msg);
+            await sendText(sock, from, decoBox(query ? `📰 أخبار عن: ${query}` : '📰 أهم الأخبار', out.join('\n\n')), msg);
         } catch { await sendText(sock, from, '❌ فشل جلب الأخبار', msg); }
         return true;
     }
@@ -4321,7 +4337,7 @@ async function handleWallpaper(sock, from, msg, q) {
         try {
             const r = await axios.get('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd', AX);
             const d = r.data;
-            await sendText(sock, from, `₿ *العملات الرقمية*\nBTC: $${d.bitcoin?.usd}\nETH: $${d.ethereum?.usd}\nSOL: $${d.solana?.usd}`, msg);
+            await sendText(sock, from, decoBox('₿ العملات الرقمية', `BTC: $${d.bitcoin?.usd}\nETH: $${d.ethereum?.usd}\nSOL: $${d.solana?.usd}`), msg);
         } catch { await sendText(sock, from, '❌ فشل جلب أسعار العملات', msg); }
         return true;
     }
@@ -4337,7 +4353,7 @@ async function handleWallpaper(sock, from, msg, q) {
             if (!rate) throw new Error('Invalid currency');
             const AR_CUR = { USD: 'دولار أمريكي', SDG: 'جنيه سوداني', SAR: 'ريال سعودي', AED: 'درهم إماراتي', EGP: 'جنيه مصري', EUR: 'يورو', GBP: 'جنيه إسترليني', KWD: 'دينار كويتي', QAR: 'ريال قطري', TRY: 'ليرة تركية' };
             const nm = c => AR_CUR[c] ? `${c} (${AR_CUR[c]})` : c;
-            await sendText(sock, from, `💱 *${amount} ${nm(fromC)}* = *${(amount * rate).toFixed(2)} ${nm(toC)}*\n(سعر الصرف: 1 ${fromC} = ${rate} ${toC})`, msg);
+            await sendText(sock, from, decoBox('💱 تحويل العملات', `*${amount} ${nm(fromC)}* = *${(amount * rate).toFixed(2)} ${nm(toC)}*\n(سعر الصرف: 1 ${fromC} = ${rate} ${toC})`), msg);
         } catch { await sendText(sock, from, '❌ فشل تحويل العملات — تأكد من رموز العملات (مثال: USD SDG)', msg); }
         return true;
     }
@@ -4453,4 +4469,7 @@ module.exports = {
     fetchNewsBlackRate,
     callGemini,
     GEMINI_MODELS,
+    // للاختبارات: فحص إجابات الألعاب (حروف أ/ب/ج/د)
+    checkGameGuess,
+    activeGames,
 };
