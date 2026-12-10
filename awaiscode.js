@@ -2694,6 +2694,43 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
     return true;
 }
 
+// ── إعادة توجيه منشور قناة: تفاعل + متابعة بدون بادئة ──
+// لما زول يحوّل منشور من قناة واتساب للبوت، البوت بيتفاعل ❤️ على الرسالة
+// وبيتابع القناة طوالي — بدون ما يكتب أي أمر. في الخاص دايماً، وفي المجموعات المفعلة بس.
+// (المنشور المُحوَّل من قناة بيجي فيه contextInfo.forwardedNewsletterMessageInfo)
+function getForwardedChannelJid(msg) {
+    const content = msg.message?.extendedTextMessage
+        || msg.message?.imageMessage
+        || msg.message?.videoMessage
+        || msg.message?.audioMessage
+        || msg.message?.documentMessage
+        || msg.message?.stickerMessage
+        || null;
+    const info = content?.contextInfo?.forwardedNewsletterMessageInfo;
+    return (info && info.newsletterJid) || null;
+}
+
+async function handleForwardedChannel(sock, msg, from) {
+    const channelJid = getForwardedChannelJid(msg);
+    if (!channelJid) return false;
+    try { await react(sock, msg, '❤️'); } catch {}
+    let name = '';
+    try {
+        if (typeof sock.newsletterMetadata === 'function') {
+            const meta = await sock.newsletterMetadata('jid', channelJid);
+            if (meta && meta.name) name = meta.name;
+        }
+    } catch {}
+    try {
+        if (typeof sock.newsletterFollow !== 'function') throw new Error('no-newsletter-api');
+        await sock.newsletterFollow(channelJid);
+        await sendText(sock, from, '✅ تابعت القناة' + (name ? ' *' + name + '*' : '') + ' وتفاعلت ❤️', msg);
+    } catch (e) {
+        await sendText(sock, from, '❌ ما قدرت أتابع القناة دي — جرّب .متابعة <رابط القناة>', msg);
+    }
+    return true;
+}
+
 async function handleCommands(sock, msg, sessionChatId) {
     BOT_STATS.messages++;
     const from = msg.key.remoteJid;
@@ -2813,6 +2850,9 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
     if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
+
+    // ── إعادة توجيه منشور قناة: تفاعل ❤️ + متابعة، بدون بادئة ──
+    if (await handleForwardedChannel(sock, msg, from)) return true;
 
     // ── PERMISSIONS ──
     // Commands that change the bot's settings are for the OWNER only — رقم المالك 0120591509.
