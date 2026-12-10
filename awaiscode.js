@@ -23,6 +23,7 @@ try { Jimp = require('jimp').Jimp; } catch {}
 
 const yt = require('./lib/youtube');
 const ramadan = require('./lib/ramadan');
+const aiMemory = require('./lib/ai-memory');
 const { toAudio, toSticker } = require('./lib/converter');
 const { buildSoundSticker, audioBufferToOpus, sendSoundSticker, injectWhatsAppExif, buildWhatsAppStickerMeta } = require('./lib/sound-sticker');
 
@@ -200,16 +201,17 @@ const MENU_SECTIONS = [
     ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
     ["أدوات_المطور", ["تصفح","جوجل","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
-    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","رمضان","قصص_الانبياء","قصة","السيرة"]],
+    ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","رمضان","مسابقة_دينية","أذكار","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
     ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
+    ["مهام", ["تصويت","متابعة"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر","بنك","المتصدرين","مسخرة"]],
     ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
-    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
+    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
 ];
 
 function menuRuntime() {
@@ -917,8 +919,8 @@ async function handleSongLyrics(sock, from, msg, q) {
 // فالطريقة الرسمية الوحيدة من السيرفر هي Custom Search JSON API — بتحتاج
 // مفتاح (GOOGLE_API_KEY) ومعرّف محرك بحث (GOOGLE_CX) في متغيرات Hostless.
 // بدونهم الأمر بيوري خطوات الإعداد. الحصة المجانية: 100 بحث/يوم.
-async function handleGoogleSearch(sock, from, msg, q, isFromMe, isAdmin, httpGet) {
-    if (!(isFromMe || isAdmin)) { await sendText(sock, from, '🔒 الأمر ده للمالك والمشرفين بس', msg); return; }
+async function handleGoogleSearch(sock, from, msg, q, isOwner, isAdmin, httpGet) {
+    if (!(isOwner || isAdmin)) { await sendText(sock, from, '🔒 الأمر ده للمالك والمشرفين بس', msg); return; }
     if (!q) { await sendText(sock, from, '❌ مثال: .جوجل ليفربول', msg); return; }
     const gKey = process.env.GOOGLE_API_KEY, gCx = process.env.GOOGLE_CX;
     if (!gKey || !gCx) {
@@ -992,8 +994,8 @@ if (!global.__awaisRamWatch) {
     global.__awaisRamWatch = setInterval(() => { try { autoCleanRam(); } catch {} }, 60 * 1000);
     if (global.__awaisRamWatch.unref) global.__awaisRamWatch.unref();
 }
-async function handleCleanRam(sock, from, msg, isFromMe) {
-    if (!isFromMe) { await sendText(sock, from, '🔒 الأمر ده للمالك بس', msg); return; }
+async function handleCleanRam(sock, from, msg, isOwner) {
+    if (!isOwner) { await sendText(sock, from, '🔒 الأمر ده للمالك بس', msg); return; }
     const before = process.memoryUsage();
     const r = cleanRamCaches('soft');
     const after = process.memoryUsage();
@@ -1491,16 +1493,88 @@ async function handleStory(sock, from, msg, query) {
     await sendText(sock, from, '❌ لم أجد هذه القصة.\nاكتب .قصص_الانبياء لعرض قصص الأنبياء، أو .السيرة لعرض أحداث سيرة النبي ﷺ', msg);
 }
 
-async function handleHadith(sock, from, msg) {
+// كتب الحديث في api.hadith.gading.dev — .حديث بخاري / مسلم / ترمذي / ابو داود / نسائي / ابن ماجه
+const HADITH_BOOKS = {
+    'بخاري': 'bukhari', 'مسلم': 'muslim', 'ترمذي': 'tirmidhi',
+    'ابو داود': 'abu-dawud', 'أبو داود': 'abu-dawud',
+    'نسائي': 'nasai', 'ابن ماجه': 'ibn-majah', 'ابن ماجة': 'ibn-majah',
+};
+function resolveHadithBook(q) {
+    const name = (q || '').trim();
+    if (HADITH_BOOKS[name]) return { book: HADITH_BOOKS[name], bookAr: name };
+    return { book: 'muslim', bookAr: 'مسلم' };
+}
+
+async function handleHadith(sock, from, msg, q) {
+    const { book, bookAr } = resolveHadithBook(q);
     try {
-        const r = await axios.get('https://api.hadith.gading.dev/books/muslim?range=1-300', AX);
+        // مقطع عشوائي من 100 حديث (كل الكتب فيها أكثر من 1000 حديث)
+        const start = 1 + 100 * Math.floor(Math.random() * 10);
+        const r = await axios.get(`https://api.hadith.gading.dev/books/${book}?range=${start}-${start + 99}`, AX);
         const hadiths = r.data?.data?.hadiths;
         if (!hadiths?.length) throw new Error('no data');
         const h = hadiths[Math.floor(Math.random() * hadiths.length)];
-        await sendText(sock, from, `📜 *حديث نبوي*\n\n${h.arab}\n\n${CONFIG.POWERED_BY}`, msg);
+        await sendText(sock, from, `📜 *حديث نبوي — صحيح ${bookAr}*\n\n${h.arab}\n\n${CONFIG.POWERED_BY}`, msg);
     } catch {
-        await sendText(sock, from, '📜 فشل جلب الحديث. حاول مرة أخرى.', msg);
+        // احتياطي محلي لما النت أو الـ API يفشل: أحاديث قصيرة صحيحة جاهزة في الكود
+        const local = ramadan.HADITHS[Math.floor(Math.random() * ramadan.HADITHS.length)];
+        if (local) {
+            await sendText(sock, from, `📜 *حديث نبوي*\n\n${local.text}\n(${local.source})\n\n${CONFIG.POWERED_BY}`, msg);
+        } else {
+            await sendText(sock, from, '📜 فشل جلب الحديث. حاول مرة أخرى.', msg);
+        }
     }
+}
+
+// ── أذكار (.أذكار / .أذكار صباح / .أذكار مساء / .أذكار نوم) ──
+const ADHKAR = {
+    'صباح': {
+        title: '🌅 *أذكار الصباح*',
+        items: [
+            'آية الكرسي — ﴿اللَّهُ لَا إِلَهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ...﴾',
+            'سورة الإخلاص والفلق والناس (3 مرات)',
+            'أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ',
+            'اللَّهُمَّ بِكَ أَصْبَحْنَا وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا وَبِكَ نَمُوتُ وَإِلَيْكَ النُّشُورُ',
+            'بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ (3 مرات)',
+            'رَضِيتُ بِاللَّهِ رَبًّا وَبِالْإِسْلَامِ دِينًا وَبِمُحَمَّدٍ ﷺ نَبِيًّا (3 مرات)',
+            'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ (100 مرة)',
+            'اللَّهُمَّ عَافِنِي فِي بَدَنِي، اللَّهُمَّ عَافِنِي فِي سَمْعِي، اللَّهُمَّ عَافِنِي فِي بَصَرِي، لَا إِلَهَ إِلَّا أَنْتَ (3 مرات)',
+        ],
+    },
+    'مساء': {
+        title: '🌆 *أذكار المساء*',
+        items: [
+            'آية الكرسي — ﴿اللَّهُ لَا إِلَهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ...﴾',
+            'سورة الإخلاص والفلق والناس (3 مرات)',
+            'أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ',
+            'اللَّهُمَّ بِكَ أَمْسَيْنَا وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا وَبِكَ نَمُوتُ وَإِلَيْكَ الْمَصِيرُ',
+            'أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ (3 مرات)',
+            'بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ (3 مرات)',
+            'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ (100 مرة)',
+        ],
+    },
+    'نوم': {
+        title: '🌙 *أذكار النوم*',
+        items: [
+            'آية الكرسي — ﴿اللَّهُ لَا إِلَهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ...﴾',
+            'سورة الإخلاص والفلق والناس (3 مرات)',
+            'بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا',
+            'اللَّهُمَّ أَسْلَمْتُ نَفْسِي إِلَيْكَ، وَفَوَّضْتُ أَمْرِي إِلَيْكَ، وَوَجَّهْتُ وَجْهِي إِلَيْكَ، وَأَلْجَأْتُ ظَهْرِي إِلَيْكَ، رَغْبَةً وَرَهْبَةً إِلَيْكَ، لَا مَلْجَأَ وَلَا مَنْجَا مِنْكَ إِلَّا إِلَيْكَ، آمَنْتُ بِكِتَابِكَ الَّذِي أَنْزَلْتَ وَبِنَبِيِّكَ الَّذِي أَرْسَلْتَ',
+            'سُبْحَانَ اللَّهِ (33) وَالْحَمْدُ لِلَّهِ (33) وَاللَّهُ أَكْبَرُ (34)',
+        ],
+    },
+};
+
+async function handleAdhkar(sock, from, msg, q) {
+    const w = (q || '').trim().replace(/^ال/, '');
+    const key = w === 'صباح' ? 'صباح' : w === 'مساء' ? 'مساء' : (w === 'نوم' ? 'نوم' : null);
+    if (!key) {
+        await sendText(sock, from, '🤲 *أذكار*\n\nاختر:\n• .أذكار صباح\n• .أذكار مساء\n• .أذكار نوم', msg);
+        return;
+    }
+    const set = ADHKAR[key];
+    const lines = set.items.map((t, i) => `${i + 1}. ${t}`).join('\n\n');
+    await sendText(sock, from, `${set.title}\n\n${lines}\n\n${CONFIG.POWERED_BY}`, msg);
 }
 
 async function handleDua(sock, from, msg) {
@@ -1673,11 +1747,12 @@ const GEMINI_MODELS = [
 ];
 let geminiGoodModel = null; // last model jo kaam kiya
 
-async function callGemini(apiKey, userText) {
+async function callGemini(apiKey, userText, opts) {
+    opts = opts || {};
     const models = [...new Set([geminiGoodModel, process.env.GEMINI_MODEL, ...GEMINI_MODELS].filter(Boolean))];
     const body = {
-        system_instruction: { parts: [{ text: AI_SYSTEM }] },
-        contents: [{ role: 'user', parts: [{ text: userText }] }],
+        system_instruction: { parts: [{ text: opts.systemText || AI_SYSTEM }] },
+        contents: aiMemory.buildContents(opts.history || [], userText),
         generationConfig: {
             temperature: 0.7,
             maxOutputTokens: 2048 // thinking models ke tokens bhi isi mein ginay jaate hain
@@ -1717,7 +1792,7 @@ async function callGemini(apiKey, userText) {
     return '';
 }
 
-async function handleGeminiAI(sock, from, msg, userText) {
+async function handleGeminiAI(sock, from, msg, userText, sessionChatId) {
     // Fast local identity answers (no API needed)
     const idType = isIdentityQuestion(userText);
     if (idType === 'maker') {
@@ -1739,11 +1814,21 @@ async function handleGeminiAI(sock, from, msg, userText) {
         await react(sock, msg, '🤖');
         try { await sock.sendPresenceUpdate('composing', from); } catch {}
 
-        const reply = await callGemini(apiKey, userText);
+        // ذاكرة المحادثة: آخر 20 تبادلاً + الحقائق المحفوظة بأمر .تذكر
+        const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
+        const reply = await callGemini(apiKey, userText, {
+            history: mem.history,
+            systemText: aiMemory.buildSystemText(AI_SYSTEM, mem),
+        });
 
         if (!reply) {
             await sendText(sock, from, '❌ لم يصل رد من المساعد. حاول مرة أخرى.', msg);
             return;
+        }
+        // حفظ التبادل في الذاكرة (يُحفظ تلقائياً لكل محادثة)
+        if (sessionChatId) {
+            aiMemory.addTurn(sessionChatId, from, 'user', userText);
+            aiMemory.addTurn(sessionChatId, from, 'model', reply);
         }
 
         // Split long replies for WhatsApp
@@ -2343,21 +2428,23 @@ async function advanceQuizRound(sock, from, msg) {
     if (game.idx >= game.questions.length) {
         const entries = Object.entries(game.scores);
         endGame(from);
+        const endLabel = game.endLabel || 'انتهت جولة أسئلة الأنمي!';
         if (!entries.length) {
-            await sendText(sock, from, '🏁 انتهت جولة أسئلة الأنمي! ما في زول جاوب صح.', msg);
+            await sendText(sock, from, `🏁 ${endLabel} ما في زول جاوب صح.`, msg);
             return;
         }
         entries.sort((a, b) => b[1] - a[1]);
         const lines = entries.map(([jid, pts], i) => `${i + 1}. @${jid.split('@')[0]} — ${pts} نقطة`).join('\n');
         await sock.sendMessage(from, {
-            text: `🏁 *انتهت جولة أسئلة الأنمي!*\n\n${lines}\n\n🎉 الفائز: @${entries[0][0].split('@')[0]}!`,
+            text: `🏁 *${endLabel}*\n\n${lines}\n\n🎉 الفائز: @${entries[0][0].split('@')[0]}!`,
             mentions: entries.map(([jid]) => jid)
         });
         return;
     }
     const q = game.questions[game.idx];
     const optsText = q.options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
-    await sendText(sock, from, `🎌 *أسئلة أنمي (${game.idx + 1}/${QUIZ_ROUND_TOTAL})*\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_ROUND_SECONDS} ثانية`, msg);
+    const label = game.label || '🎌 *أسئلة أنمي*';
+    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_ROUND_SECONDS} ثانية`, msg);
     game.advancing = false;
     game.timer = setTimeout(async () => {
         const g = activeGames.get(from);
@@ -2368,6 +2455,58 @@ async function advanceQuizRound(sock, from, msg) {
         } catch {}
         await advanceQuizRound(sock, from, msg);
     }, QUIZ_ROUND_SECONDS * 1000);
+}
+
+// ── مسابقة دينية (.مسابقة_دينية): نفس محرك جولة الأسئلة لكن بأسئلة إسلامية جاهزة (بدون نت) ──
+// الإجابة الصحيحة أول عنصر في options، وتُخلط الخيارات عند بدء الجولة
+const ISLAMIC_QUIZ_QUESTIONS = [
+    { q: 'ما أول سورة نزلت من القرآن؟', options: ['العلق', 'الفاتحة', 'البقرة', 'يس'] },
+    { q: 'كم عدد سور القرآن الكريم؟', options: ['114', '110', '116', '120'] },
+    { q: 'ما أطول سورة في القرآن؟', options: ['البقرة', 'آل عمران', 'النساء', 'المائدة'] },
+    { q: 'ما أقصر سورة في القرآن؟', options: ['الكوثر', 'الإخلاص', 'العصر', 'الناس'] },
+    { q: 'كم عدد أركان الإسلام؟', options: ['5', '4', '6', '7'] },
+    { q: 'ما أول بيت وُضع للناس؟', options: ['الكعبة', 'المسجد الأقصى', 'المسجد النبوي', 'قبة الصخرة'] },
+    { q: 'من هو أول الأنبياء؟', options: ['آدم عليه السلام', 'نوح عليه السلام', 'إبراهيم عليه السلام', 'موسى عليه السلام'] },
+    { q: 'من هو النبي الذي ابتلعه الحوت؟', options: ['يونس عليه السلام', 'يوسف عليه السلام', 'أيوب عليه السلام', 'سليمان عليه السلام'] },
+    { q: 'كم لبث أهل الكهف نائمين؟', options: ['309 سنوات', '100 سنة', '40 سنة', '1000 سنة'] },
+    { q: 'ما السورة التي تعدل ثلث القرآن؟', options: ['الإخلاص', 'الفاتحة', 'يس', 'الملك'] },
+    { q: 'في أي شهر نزل القرآن؟', options: ['رمضان', 'شعبان', 'شوال', 'ذو الحجة'] },
+    { q: 'ما أول كلمة نزلت من القرآن؟', options: ['اقرأ', 'الحمد', 'قل', 'سبح'] },
+    { q: 'من هو الصحابي الملقب بأمين الأمة؟', options: ['أبو عبيدة بن الجراح', 'عمر بن الخطاب', 'علي بن أبي طالب', 'سعد بن أبي وقاص'] },
+    { q: 'كم عدد أبواب الجنة؟', options: ['8', '7', '10', '5'] },
+    { q: 'ما السورة التي لا تبدأ بالبسملة؟', options: ['التوبة', 'الأنفال', 'يونس', 'هود'] },
+    { q: 'من هو أول من أسلم من الرجال؟', options: ['أبو بكر الصديق', 'عمر بن الخطاب', 'علي بن أبي طالب', 'عثمان بن عفان'] },
+    { q: 'ما اسم الغار الذي نزل فيه الوحي؟', options: ['حراء', 'ثور', 'أحد', 'الكهف'] },
+    { q: 'كم كان عمر النبي ﷺ عندما نزل عليه الوحي؟', options: ['40 سنة', '33 سنة', '25 سنة', '45 سنة'] },
+    { q: 'ما عدد الصلوات المفروضة في اليوم والليلة؟', options: ['5', '3', '7', '4'] },
+    { q: 'من هو النبي الذي أُلقي في النار فكانت برداً وسلاماً؟', options: ['إبراهيم عليه السلام', 'موسى عليه السلام', 'عيسى عليه السلام', 'نوح عليه السلام'] },
+    { q: 'ما السورة التي تسمى قلب القرآن؟', options: ['يس', 'الرحمن', 'الواقعة', 'الملك'] },
+    { q: 'كم سنة دعا النبي ﷺ في مكة قبل الهجرة؟', options: ['13 سنة', '10 سنوات', '15 سنة', '23 سنة'] },
+    { q: 'ما اسم زوجة النبي ﷺ الأولى؟', options: ['خديجة رضي الله عنها', 'عائشة رضي الله عنها', 'حفصة رضي الله عنها', 'ميمونة رضي الله عنها'] },
+    { q: 'ما السورة التي ذُكر فيها اسم زيد رضي الله عنه؟', options: ['الأحزاب', 'محمد', 'الفتح', 'النور'] },
+];
+
+function pickIslamicQuizQuestions(n) {
+    const pool = [...ISLAMIC_QUIZ_QUESTIONS];
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    return pool.slice(0, n).map(item => {
+        const options = [...item.options];
+        for (let i = options.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [options[i], options[j]] = [options[j], options[i]]; }
+        const answer = item.options[0];
+        return { question: item.q, options, correctIdx: options.indexOf(answer), answer };
+    });
+}
+
+async function startIslamicQuizGame(sock, from, msg) {
+    if (activeGames.has(from)) {
+        await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على السؤال الحالي، أو اكتب .مسابقة_دينية ايقاف عشان توقفها', msg);
+        return;
+    }
+    await react(sock, msg, '🕌');
+    const questions = pickIslamicQuizQuestions(QUIZ_ROUND_TOTAL);
+    const game = { type: 'quizround', kind: 'islamic', label: '🕌 *مسابقة دينية*', endLabel: 'انتهت المسابقة الدينية!', questions, idx: -1, scores: {}, timer: null, advancing: false, startedAt: Date.now() };
+    activeGames.set(from, game);
+    await advanceQuizRound(sock, from, msg);
 }
 
 // Returns true when the guess was correct (round ended with a winner).
@@ -2501,6 +2640,16 @@ async function handleCommands(sock, msg, sessionChatId) {
         || '';
     const cmd = text.trim();
     const cmdL = cmd.toLowerCase();
+    // المالك: رقم المستخدم 0120591509 — يتحكم في كل الأوامر في البوتين.
+    // في بوت 8035 رسائله من هاتفه ما بتكون fromMe (الرقم مختلف عن رقم البوت)،
+    // فبنقارن رقم المرسل صراحةً مع رقم المالك بدل الاعتماد على fromMe وحدها.
+    const OWNER_NUMBER = String(CONFIG.OWNER_NUMBER || '249120591509').replace(/\D/g, '');
+    const isOwnerJid = (jid) => {
+        if (!jid) return false;
+        const d = String(jid).replace(/\D/g, '');
+        return d === OWNER_NUMBER || d === '0' + OWNER_NUMBER.slice(3);
+    };
+    const isOwner = isFromMe || isOwnerJid(sender) || isOwnerJid(msg.key.participant) || isOwnerJid(msg.key.participantAlt);
     // A message is a command ONLY if it starts with the prefix (default "."). Before, the first character was cut
     // off blindly, so normal chat like "Hai" ran the AI command ("ai") and "Evening" ran the view-once unlock.
     const PREFIX = CONFIG.PREFIX || '.';
@@ -2512,13 +2661,13 @@ async function handleCommands(sock, msg, sessionChatId) {
         'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','اختر':'pick','اختار':'pick','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse','جوجل':'google','بحث':'google','google':'google',
-        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','رمضان':'ramadan','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
+        'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','أذكار':'adhkar','اذكار':'adhkar','مسابقة_دينية':'islamicquiz','مسابقة_اسلامية':'islamicquiz','اسئلة_دينية':'islamicquiz','أسئلة_دينية':'islamicquiz','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','رمضان':'ramadan','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
-        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
+        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
-        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
+        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
     };
     command = ARABIC_COMMANDS[command] || command;
     const q = args.slice(1).join(' ').trim();
@@ -2534,7 +2683,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     const aiOn = aiChats.includes(from);
     // Reply delay: wait 5-10 seconds before reacting or replying to other people's messages,
     // so the bot does not answer instantly like a machine. The owner's own messages stay instant.
-    if (!isFromMe && text && groupActive) {
+    if (!isOwner && text && groupActive) {
         await new Promise(r => setTimeout(r, 5000 + Math.floor(Math.random() * 5000)));
     }
     if (settings.autoreacts && !isFromMe && text && groupActive) {
@@ -2570,25 +2719,25 @@ async function handleCommands(sock, msg, sessionChatId) {
             meta = await sock.groupMetadata(from);
             admins = meta.participants.filter(p => p.admin);
             botAdmin = admins.some(a => sameParticipant(a, sock.user));
-            isAdmin = isFromMe || admins.some(a => sameParticipant(a, { id: sender, participantAlt: msg.key.participantAlt }));
+            isAdmin = isOwner || admins.some(a => sameParticipant(a, { id: sender, participantAlt: msg.key.participantAlt }));
             allJids = meta.participants.map(p => p.id);
         } catch {}
     }
 
     // ── GROUP STOP / START ──
     // .تفعيل (or just typing تفعيل) turns the bot ON in this group; .ايقاف turns it OFF again.
-    // Owner (fromMe) ONLY — group admins cannot switch the bot on/off.
+    // Owner ONLY (isOwner: رقم المالك 0120591509 أو رسائل البوت نفسه) — group admins cannot switch the bot on/off.
     const plainWord = cmdL.replace(/^[.!]+/, '').trim();
     const wantsStart = command === 'botstart' || (!hasPrefix && (plainWord === 'تفعيل' || plainWord === 'تشغيل'));
     const wantsStop = command === 'botstop' || (!hasPrefix && (plainWord === 'ايقاف' || plainWord === 'إيقاف'));
     if (isGroup && wantsStart) {
-        if (!isFromMe) return true;
+        if (!isOwner) return true;
         if (!activeGroups.includes(from)) { activeGroups.push(from); setSessionSetting(sessionChatId, 'activeGroups', activeGroups); }
         await sendText(sock, from, '✅ تم تفعيل البوت في هذه المجموعة.\nللإيقاف اكتب: .ايقاف', msg);
         return true;
     }
     if (isGroup && wantsStop) {
-        if (!isFromMe) return true;
+        if (!isOwner) return true;
         const gi = activeGroups.indexOf(from);
         if (gi >= 0) { activeGroups.splice(gi, 1); setSessionSetting(sessionChatId, 'activeGroups', activeGroups); }
         await sendText(sock, from, '🔒 تم إيقاف البوت في هذه المجموعة.\nللتفعيل من جديد اكتب: .تفعيل', msg);
@@ -2597,12 +2746,13 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
 
     // ── PERMISSIONS ──
-    // Commands that change the bot's settings are for the OWNER of this WhatsApp account only (messages typed on the
-    // owner's own phone arrive as fromMe). Strangers who message the number can use normal commands (.menu, .play ...)
-    // but cannot switch features on/off, change the banner, or enable auto-kick.
+    // Commands that change the bot's settings are for the OWNER only — رقم المالك 0120591509.
+    // على بوت 8035 رسائل المالك من هاتفه ما بتكون fromMe، فالمالك يُعرف برقمه (isOwner)
+    // مش بـ fromMe وحدها. Strangers who message the number can use normal commands
+    // (.menu, .play ...) but cannot switch features on/off, change the banner, or enable auto-kick.
     const OWNER_ONLY = ['autoreacts', 'autotyping', 'autorecording', 'statusseen', 'statusreact', 'antidelete', 'antiedit',
         'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner', 'stickerreact', 'stickerreactset', 'stickerreactdel'];
-    if (command && OWNER_ONLY.includes(command) && !isFromMe) {
+    if (command && OWNER_ONLY.includes(command) && !isOwner) {
         await sendText(sock, from, '🔒 مالك هذا البوت فقط يمكنه استخدام هذا الأمر.', msg);
         return true;
     }
@@ -2642,7 +2792,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     }
 
     if (command === 'messenger' || command === 'ماسنجر') {
-        if (!isFromMe) { await sendText(sock, from, '❌ الأمر ده للمالك بس', msg); return true; }
+        if (!isOwner) { await sendText(sock, from, '❌ الأمر ده للمالك بس', msg); return true; }
         const linked = !!process.env.MESSENGER_PAGE_ACCESS_TOKEN;
         const url = process.env.MESSENGER_WEBHOOK_URL || 'https://awais-x-md.hostless.app/webhook/messenger';
         await sendText(sock, from, `💬 *ربط ماسنجر*\n\nالحالة: ${linked ? '✅ مربوط (التوكن موجود)' : '❌ ما مربوط — لسه ما اتضاف التوكن'}\nرابط الـ Webhook: ${url}\n\nللربط:\n1. اعمل تطبيق في developers.facebook.com وضيف منتج Messenger\n2. اعمل صفحة فيسبوك وطلّع Page Access Token\n3. ضيف في Hostless: MESSENGER_PAGE_ACCESS_TOKEN + MESSENGER_VERIFY_TOKEN\n4. في التطبيق اربط الـ Webhook بالرابط الفوق ونفس الـ Verify Token\n\nقبل مراجعة Meta، البوت بيرد بس على الناس المضافين في التطبيق (مالك/مختبرين).`, msg);
@@ -2730,7 +2880,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
     if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
     if (command === 'teamlogo') { await handleTeamLogo(sock, from, msg, q); return true; }
-    if (command === 'cleanram') { await handleCleanRam(sock, from, msg, isFromMe); return true; }
+    if (command === 'cleanram') { await handleCleanRam(sock, from, msg, isOwner); return true; }
     if (command === 'stats') { await handleStats(sock, from, msg, sessionChatId); return true; }
     if (command === 'remind') { await handleRemind(sock, from, msg, q); return true; }
     if (command === 'ping') {
@@ -2765,7 +2915,8 @@ async function handleCommands(sock, msg, sessionChatId) {
     if (command === 'stories') { await handleStoriesList(sock, from, msg); return true; }
     if (command === 'story') { await handleStory(sock, from, msg, q); return true; }
     if (command === 'seerah') { if (q) { await handleStory(sock, from, msg, q); } else { await handleSeerahList(sock, from, msg); } return true; }
-    if (command === 'hadith') { await handleHadith(sock, from, msg); return true; }
+    if (command === 'hadith') { await handleHadith(sock, from, msg, q); return true; }
+    if (command === 'adhkar') { await handleAdhkar(sock, from, msg, q); return true; }
     if (command === 'dua') { await handleDua(sock, from, msg); return true; }
     if (command === 'tasbeeh') {
         await sendText(sock, from, '📿 *تسبيح*\nسبحان الله 33\nالحمد لله 33\nالله أكبر 34\n\nالمجموع 100', msg);
@@ -3229,13 +3380,13 @@ async function handleCommands(sock, msg, sessionChatId) {
         const sub = (q || '').trim();
         const low = sub.toLowerCase();
         if (['تفعيل', 'تشغيل', 'on'].includes(low)) {
-            if (!isFromMe) { await sendText(sock, from, '❌ وضع رمضان للمالك فقط.', msg); return true; }
+            if (!isOwner) { await sendText(sock, from, '❌ وضع رمضان للمالك فقط.', msg); return true; }
             setSessionSetting(sessionChatId, 'ramadanMode', true);
             await sendText(sock, from, '🌙✅ *تم تفعيل وضع رمضان لهذا الرقم.*\n\n• حكمة + استغفار كل ساعة في المجموعات المفعلة\n• تنبيه قبل كل أذان بـ 10 دقائق\n• تنبيه السحور قبل الفجر بساعة\n• تحميل الموسيقى والفيديو متوقف أثناء رمضان\n\n📍 مدينة التنبيهات: ' + (settings.ramadanCity || 'بورتسودان') + ' — غيّرها بـ: .رمضان مدينة <اسم>\nللإيقاف: .رمضان ايقاف', msg);
             return true;
         }
         if (['ايقاف', 'إيقاف', 'تعطيل', 'off'].includes(low)) {
-            if (!isFromMe) { await sendText(sock, from, '❌ وضع رمضان للمالك فقط.', msg); return true; }
+            if (!isOwner) { await sendText(sock, from, '❌ وضع رمضان للمالك فقط.', msg); return true; }
             setSessionSetting(sessionChatId, 'ramadanMode', false);
             await sendText(sock, from, '🌙🔒 تم إيقاف وضع رمضان.', msg);
             return true;
@@ -3270,6 +3421,12 @@ async function handleCommands(sock, msg, sessionChatId) {
         if (st.phase === 'before') head = `🌙 *رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ*\nباقي *${st.daysUntil} يوم* على رمضان\nيبدأ 1 رمضان — الاثنين 8 فبراير 2027 (حسب تقويم أم القرى، والبداية الفعلية برؤية الهلال)`;
         else if (st.phase === 'during') head = `🌙 *رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ — اليوم ${st.dayOf}*\nباقي *${st.daysLeft} يوم* على نهايته\nينتهي 29 رمضان — الاثنين 8 مارس 2027، وعيد الفطر ≈ الثلاثاء 9 مارس`;
         else head = `🌙 انتهى رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ — تقبّل الله منا ومنكم\nرمضان القادم 1449هـ ≈ يناير 2028`;
+        // ليالي العشر الأواخر وليلة القدر
+        if (st.phase === 'during' && st.dayOf >= 20) {
+            const odds = [21, 23, 25, 27, 29].filter(n => n >= st.dayOf);
+            head += `\n\n🌙 *العشر الأواخر* — التمسوا ليلة القدر في الليالي الوترية: ${odds.join('، ')}` +
+                (st.dayOf % 2 === 1 ? `\n✨ الليلة ليلة ${st.dayOf} وترية — قد تكون ليلة القدر، فأكثروا من: اللهم إنك عفو تحب العفو فاعف عنا` : '');
+        }
         const t = await ramadan.fetchTimings(city, country);
         const times = t ? `\n\n🕌 *مواقيت اليوم — ${city}، ${t.countryAr || country}*\nالفجر (الإمساك): ${t.timings.Fajr}\nالمغرب (الإفطار): ${t.timings.Maghrib}` : '';
         await sendText(sock, from, head + times + `\n\n📍 مدينة التنبيهات: ${city}، ${country}\nوضع رمضان: ${mode}\n\nللتفعيل: .رمضان تفعيل\nلتغيير المدينة: .رمضان مدينة <اسم>\nلتغيير الدولة: .رمضان دولة <اسم>`, msg);
@@ -3514,13 +3671,35 @@ async function handleCommands(sock, msg, sessionChatId) {
     }
 
     // ── GROUP EXTRAS ──
-    if (command === 'poll' && isGroup) {
-        if (!q || !q.includes('|')) { await sendText(sock, from, '❌ مثال: .poll أفضل لون؟|أحمر|أزرق|أخضر', msg); return true; }
+    if (command === 'poll') {
+        if (!q || !q.includes('|')) { await sendText(sock, from, '❌ مثال: .تصويت أفضل لون؟|أحمر|أزرق|أخضر', msg); return true; }
         const parts = q.split('|').map(s => s.trim());
         const name = parts[0];
-        const values = parts.slice(1).slice(0, 12);
+        const values = parts.slice(1).filter(s => s).slice(0, 12);
+        if (!name) { await sendText(sock, from, '❌ اكتب سؤال التصويت أولاً', msg); return true; }
         if (values.length < 2) { await sendText(sock, from, '❌ تحتاج خيارين على الأقل', msg); return true; }
         await sock.sendMessage(from, { poll: { name, values, selectableCount: 1 } });
+        return true;
+    }
+    // ── متابعة قناة واتساب (.متابعة <رابط القناة>) — للمالك والمشرفين بس ──
+    if (command === 'followchannel') {
+        if (!(isOwner || isAdmin)) { await sendText(sock, from, '🔒 أمر .متابعة للمالك والمشرفين بس', msg); return true; }
+        const input = (q || '').trim();
+        if (!input) { await sendText(sock, from, '❌ مثال: .متابعة https://whatsapp.com/channel/0029VaXXXX\nأو: .متابعة 0029VaXXXX', msg); return true; }
+        try {
+            if (typeof sock.newsletterMetadata !== 'function' || typeof sock.newsletterFollow !== 'function') throw new Error('no-newsletter-api');
+            let code = input;
+            const m = input.match(/whatsapp\.com\/channel\/([A-Za-z0-9_-]+)/i);
+            if (m) code = m[1];
+            code = code.replace(/[^A-Za-z0-9_-]/g, '');
+            if (!code) throw new Error('bad-link');
+            const meta = await sock.newsletterMetadata('invite', code);
+            if (!meta || !meta.id) throw new Error('not-found');
+            await sock.newsletterFollow(meta.id);
+            await sendText(sock, from, `✅ تابعت القناة: ${meta.name || meta.id}`, msg);
+        } catch (e) {
+            await sendText(sock, from, '❌ ما قدرت أتابع القناة — تأكد من الرابط (مثال: https://whatsapp.com/channel/0029VaXXXX)', msg);
+        }
         return true;
     }
     if (command === 'announce' && isGroup && isAdmin) {
@@ -3531,7 +3710,7 @@ async function handleCommands(sock, msg, sessionChatId) {
 
     // ── تصفح (للمالك والمشرفين بس): بحث في النت أو جلب صفحة ──
     if (command === 'browse') {
-        if (!(isFromMe || isAdmin)) { await sendText(sock, from, '🔒 الأمر ده للمالك والمشرفين بس', msg); return true; }
+        if (!(isOwner || isAdmin)) { await sendText(sock, from, '🔒 الأمر ده للمالك والمشرفين بس', msg); return true; }
         if (!q) { await sendText(sock, from, '❌ مثال: .تصفح لوفي\nأو: .تصفح https://example.com', msg); return true; }
         await react(sock, msg, '🔍');
         try {
@@ -3572,7 +3751,7 @@ async function handleCommands(sock, msg, sessionChatId) {
     }
 
     // ── جوجل (للمالك والمشرفين بس) ──
-    if (command === 'google') { await handleGoogleSearch(sock, from, msg, q, isFromMe, isAdmin); return true; }
+    if (command === 'google') { await handleGoogleSearch(sock, from, msg, q, isOwner, isAdmin); return true; }
     if (command === 'lyrics') { await handleSongLyrics(sock, from, msg, q); return true; }
 
     // ── FUN ──
@@ -3613,11 +3792,11 @@ async function handleCommands(sock, msg, sessionChatId) {
         } catch { await sendText(sock, from, '❌ ما قدرت أنطق النص هسه، جرب تاني بعد شوية', msg); }
         return true;
     }
-    if (command === 'guess' || command === 'animeguess' || command === 'quiz' || command === 'riddle' || command === 'number' || command === 'quizround') {
+    if (command === 'guess' || command === 'animeguess' || command === 'quiz' || command === 'riddle' || command === 'number' || command === 'quizround' || command === 'islamicquiz') {
         const stopWords = ['stop', 'off', 'ايقاف', 'إيقاف', 'وقف'];
         if (stopWords.includes(q.toLowerCase()) || stopWords.includes(q)) {
             if (!activeGames.has(from)) { await sendText(sock, from, 'ℹ️ ما في لعبة شغالة هسه', msg); return true; }
-            if (!(isFromMe || isAdmin)) { await sendText(sock, from, '🔒 إيقاف اللعبة للمالك أو مشرفي المجموعة بس', msg); return true; }
+            if (!(isOwner || isAdmin)) { await sendText(sock, from, '🔒 إيقاف اللعبة للمالك أو مشرفي المجموعة بس', msg); return true; }
             endGame(from);
             await sendText(sock, from, '🛑 تم إيقاف اللعبة', msg);
             return true;
@@ -3627,6 +3806,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         else if (command === 'quiz') await startQuizGame(sock, from, msg);
         else if (command === 'riddle') await startRiddleGame(sock, from, msg);
         else if (command === 'quizround') await startQuizRoundGame(sock, from, msg);
+        else if (command === 'islamicquiz') await startIslamicQuizGame(sock, from, msg);
         else await startNumberGame(sock, from, msg);
         return true;
     }
@@ -3837,13 +4017,44 @@ async function handleWallpaper(sock, from, msg, q) {
         return true;
     }
 
+    // ── ذاكرة الذكاء الاصطناعي ──
+    // .تذكر <نص> — يحفظ حقيقة عن هذه المحادثة (مالك فقط)
+    // .انسى <رقم|نص> أو .انسى الكل — يحذف (مالك فقط)
+    // .ذاكرة — يعرض ما يحفظه الذكاء عن هذه المحادثة
+    if (command === 'remember') {
+        if (!isOwner) { await sendText(sock, from, '❌ أمر .تذكر للمالك فقط.', msg); return true; }
+        const fact = (q || '').trim();
+        if (!fact) { await sendText(sock, from, '❌ مثال: .تذكر اسمي أسامة', msg); return true; }
+        const saved = aiMemory.addFact(sessionChatId, from, fact);
+        await sendText(sock, from, saved ? `✅ حفظتها، سأتذكرها: ${fact}` : '❌ ما قدرت أحفظها (الذاكرة ممتلئة؟)', msg);
+        return true;
+    }
+    if (command === 'forget') {
+        if (!isOwner) { await sendText(sock, from, '❌ أمر .انسى للمالك فقط.', msg); return true; }
+        const arg = (q || '').trim();
+        if (!arg) { await sendText(sock, from, '❌ مثال: .انسى 1 أو .انسى الكل', msg); return true; }
+        if (arg === 'الكل' || arg.toLowerCase() === 'all') {
+            aiMemory.clearMemory(sessionChatId, from);
+            await sendText(sock, from, '🧹 مسحت كل ذاكرة هذه المحادثة (الحقائق والمحادثات).', msg);
+            return true;
+        }
+        const removed = aiMemory.removeFact(sessionChatId, from, arg);
+        await sendText(sock, from, removed ? `✅ نسيت: ${removed}` : '❌ ما لقيت حاجة بالاسم/الرقم ده في الذاكرة. شوفها بـ .ذاكرة', msg);
+        return true;
+    }
+    if (command === 'memory') {
+        const mem = aiMemory.loadMemory(sessionChatId, from);
+        await sendText(sock, from, aiMemory.summarizeMemory(mem), msg);
+        return true;
+    }
+
     // ── AI & MORE (Gemini) ──
     if (command === 'gpt' || command === 'ai' || command === 'gemini' || command === 'ask') {
         // .ai تفعيل / .ai ايقاف — always-on AI for THIS chat (owner only)
         const aiWord = (q || '').trim().toLowerCase();
         if (['تفعيل', 'تشغيل', 'on', 'ايقاف', 'إيقاف', 'تعطيل', 'off'].includes(aiWord)) {
-            if (isGroup && !isFromMe) return true;
-            if (!isGroup && !isFromMe) return true;
+            if (isGroup && !isOwner) return true;
+            if (!isGroup && !isOwner) return true;
             const turnOn = aiWord === 'تفعيل' || aiWord === 'تشغيل' || aiWord === 'on';
             const ai = aiChats.indexOf(from);
             if (turnOn && ai < 0) { aiChats.push(from); setSessionSetting(sessionChatId, 'aiChats', aiChats); }
@@ -3855,7 +4066,7 @@ async function handleWallpaper(sock, from, msg, q) {
             await sendText(sock, from, '❌ مثال:\n.ai من أنت؟\n.gpt اشرح الجاذبية', msg);
             return true;
         }
-        await handleGeminiAI(sock, from, msg, q);
+        await handleGeminiAI(sock, from, msg, q, sessionChatId);
         return true;
     }
     if (command === 'imagine') {
@@ -4020,7 +4231,7 @@ async function handleWallpaper(sock, from, msg, q) {
 
     // ── AI ALWAYS-ON: in chats switched on with .ai تفعيل, plain messages (no prefix) go to the AI ──
     if (aiOn && !hasPrefix && !isFromMe && text) {
-        await handleGeminiAI(sock, from, msg, text);
+        await handleGeminiAI(sock, from, msg, text, sessionChatId);
         return true;
     }
 
@@ -4067,5 +4278,11 @@ module.exports = {
     clearSessionSettings,
     cacheMessage,
     getCachedMessage,
-    updateCachedMessage
+    updateCachedMessage,
+    // للاختبارات: بنك أسئلة المسابقة الدينية + الأذكار + كتب الأحاديث
+    ISLAMIC_QUIZ_QUESTIONS,
+    pickIslamicQuizQuestions,
+    HADITH_BOOKS,
+    resolveHadithBook,
+    ADHKAR,
 };
