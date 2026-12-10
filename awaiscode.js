@@ -2637,6 +2637,13 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
 
+    if (command === 'messenger' || command === 'ماسنجر') {
+        if (!isFromMe) { await sendText(sock, from, '❌ الأمر ده للمالك بس', msg); return true; }
+        const linked = !!process.env.MESSENGER_PAGE_ACCESS_TOKEN;
+        const url = process.env.MESSENGER_WEBHOOK_URL || 'https://awais-x-md.hostless.app/webhook/messenger';
+        await sendText(sock, from, `💬 *ربط ماسنجر*\n\nالحالة: ${linked ? '✅ مربوط (التوكن موجود)' : '❌ ما مربوط — لسه ما اتضاف التوكن'}\nرابط الـ Webhook: ${url}\n\nللربط:\n1. اعمل تطبيق في developers.facebook.com وضيف منتج Messenger\n2. اعمل صفحة فيسبوك وطلّع Page Access Token\n3. ضيف في Hostless: MESSENGER_PAGE_ACCESS_TOKEN + MESSENGER_VERIFY_TOKEN\n4. في التطبيق اربط الـ Webhook بالرابط الفوق ونفس الـ Verify Token\n\nقبل مراجعة Meta، البوت بيرد بس على الناس المضافين في التطبيق (مالك/مختبرين).`, msg);
+        return true;
+    }
     if (command === 'info') {
         await sendText(sock, from, `ℹ️ *${CONFIG.BOT_NAME}*\nبوت واتساب متعدد الأجهزة\nالمالك: ${CONFIG.OWNER_NUMBER}\nيعمل بمكتبة Baileys`, msg);
         return true;

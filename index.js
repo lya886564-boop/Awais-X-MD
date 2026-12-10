@@ -39,10 +39,43 @@ process.on('SIGTERM', function () { console.log('\n👋 Stopping the bot (SIGTER
 // 1b) Health server for Hostless (and any PaaS): the deploy waits for a TCP probe on
 // $PORT (8000) to succeed, but a WhatsApp bot never opens a port on its own — so every
 // deploy hung in Deploying for ~30 min and timed out. This tiny server answers 200 on
-// any path so the probe passes; it does nothing else and cannot affect the bot.
+// any path so the probe passes; it also serves the Messenger webhook
+// (GET verify + POST events, see lib/messenger.js) and does nothing else.
 try {
     var HEALTH_PORT = parseInt(process.env.PORT || '8000', 10) || 8000;
     require('http').createServer(function (req, res) {
+        var url = req.url || '/';
+        if (url.indexOf('/webhook/messenger') === 0) {
+            if (req.method === 'GET') {
+                var q = {};
+                try {
+                    var u = new (require('url').URL)('http://x' + url);
+                    u.searchParams.forEach(function (v, k) { q[k] = v; });
+                } catch (e) {}
+                var challenge = null;
+                try { challenge = require('./lib/messenger').verifyWebhook(q, process.env.MESSENGER_VERIFY_TOKEN || ''); } catch (e) {}
+                if (challenge !== null) { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end(challenge); }
+                else { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden'); }
+                return;
+            }
+            if (req.method === 'POST') {
+                var chunks = [];
+                req.on('data', function (c) { chunks.push(c); });
+                req.on('end', function () {
+                    res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok');
+                    try {
+                        var body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                        var msgr = require('./lib/messenger');
+                        var events = msgr.extractMessages(body);
+                        var token = process.env.MESSENGER_PAGE_ACCESS_TOKEN || '';
+                        events.forEach(function (ev) { msgr.handleMessengerMessage(token, ev.senderId, ev.text); });
+                    } catch (e) { console.error('[msgr] webhook error: ' + (e && e.message ? e.message : e)); }
+                });
+                return;
+            }
+            res.writeHead(405, { 'Content-Type': 'text/plain' }); res.end('method not allowed');
+            return;
+        }
         res.writeHead(200, { 'Content-Type': 'text/plain' });
         res.end('ok');
     }).listen(HEALTH_PORT, function () {
