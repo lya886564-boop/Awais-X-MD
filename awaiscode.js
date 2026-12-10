@@ -105,6 +105,7 @@ function getSessionSettings(chatId) {
             ramadanMode: false,
             ramadanCity: 'بورتسودان',
             ramadanCountry: 'السودان',
+            ramadanReminders: true,
             gamePoints: {}
         };
         let own = {};
@@ -2503,10 +2504,78 @@ async function startIslamicQuizGame(sock, from, msg) {
         return;
     }
     await react(sock, msg, '🕌');
-    const questions = pickIslamicQuizQuestions(QUIZ_ROUND_TOTAL);
+    // أسئلة غير محدودة من AlQuran Cloud (نفس مصدر أوامر القرآن) — لو فشل النت، البنك المحلي
+    let questions = await fetchIslamicQuizQuestions(QUIZ_ROUND_TOTAL);
+    if (!questions) questions = pickIslamicQuizQuestions(QUIZ_ROUND_TOTAL);
     const game = { type: 'quizround', kind: 'islamic', label: '🕌 *مسابقة دينية*', endLabel: 'انتهت المسابقة الدينية!', questions, idx: -1, scores: {}, timer: null, advancing: false, startedAt: Date.now() };
     activeGames.set(from, game);
     await advanceQuizRound(sock, from, msg);
+}
+
+// ── أسئلة دينية غير محدودة من مصدر موثوق: AlQuran Cloud (نفس مصدر أوامر القرآن في البوت) ──
+// كل جولة بتجيب قائمة السور الـ 114 وتولّد أسئلة جديدة عشوائياً من بياناتها
+// (عدد الآيات، رقم السورة، الاسم، مكية/مدنية) — فما في سقف ثابت للأسئلة.
+function cleanSurahName(raw) {
+    return String(raw || '').replace(/[\u064B-\u0652\u0670]/g, '').replace(/ٱ/g, 'ا').replace(/^سُورَةُ\s+/, '').replace(/^سورة\s+/, '').trim();
+}
+function shuffleArr(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function buildIslamicQuizQuestions(surahs, n) {
+    const list = (surahs || []).filter(s => s && s.number && s.name && s.numberOfAyahs).map(s => ({
+        num: s.number, name: cleanSurahName(s.name), ayahs: s.numberOfAyahs,
+        type: String(s.revelationType || '').toLowerCase().includes('medinan') ? 'مدنية' : 'مكية',
+    }));
+    if (list.length < 20) return null;
+    const rnd = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const rndUnique = (arr, k, exclude) => shuffleArr(arr.filter(x => !exclude.has(x))).slice(0, k);
+    const templates = ['ayahs', 'num', 'name', 'type', 'longest'];
+    const out = [];
+    for (let i = 0; i < n * 3 && out.length < n; i++) {
+        const t = templates[Math.floor(Math.random() * templates.length)];
+        const s = rnd(list);
+        let q = null;
+        if (t === 'ayahs') {
+            const others = rndUnique(list.map(x => x.ayahs), 3, new Set([s.ayahs]));
+            if (others.length < 3) continue;
+            const options = shuffleArr([s.ayahs, ...others].map(String));
+            q = { question: `كم عدد آيات سورة ${s.name}؟`, options, correctIdx: options.indexOf(String(s.ayahs)), answer: String(s.ayahs) };
+        } else if (t === 'num') {
+            const nums = new Set([s.num]);
+            while (nums.size < 4) nums.add(1 + Math.floor(Math.random() * 114));
+            const options = shuffleArr([...nums].map(String));
+            q = { question: `ما رقم سورة ${s.name} في المصحف؟`, options, correctIdx: options.indexOf(String(s.num)), answer: String(s.num) };
+        } else if (t === 'name') {
+            const others = rndUnique(list.map(x => x.name), 3, new Set([s.name]));
+            if (others.length < 3) continue;
+            const options = shuffleArr([s.name, ...others]);
+            q = { question: `ما اسم السورة رقم ${s.num}؟`, options, correctIdx: options.indexOf(s.name), answer: s.name };
+        } else if (t === 'type') {
+            const target = Math.random() < 0.5 ? 'مدنية' : 'مكية';
+            const good = list.filter(x => x.type === target);
+            const bad = list.filter(x => x.type !== target);
+            if (!good.length || bad.length < 3) continue;
+            const pick = rnd(good);
+            const others = rndUnique(bad.map(x => x.name), 3, new Set([pick.name]));
+            if (others.length < 3) continue;
+            const options = shuffleArr([pick.name, ...others]);
+            q = { question: `أي سورة من هذه ${target}؟`, options, correctIdx: options.indexOf(pick.name), answer: pick.name };
+        } else { // longest
+            const four = rndUnique(list, 4, new Set());
+            if (four.length < 4) continue;
+            const best = four.reduce((a, b) => (b.ayahs > a.ayahs ? b : a));
+            const options = shuffleArr(four.map(x => x.name));
+            q = { question: 'أي سورة من هذه أطول (أكثر آيات)؟', options, correctIdx: options.indexOf(best.name), answer: best.name };
+        }
+        if (q) out.push(q);
+    }
+    return out.length ? out : null;
+}
+
+async function fetchIslamicQuizQuestions(n) {
+    try {
+        const r = await axios.get('https://api.alquran.cloud/v1/surah', { ...AX, timeout: 15000 });
+        return buildIslamicQuizQuestions(r.data?.data || [], n);
+    } catch (e) { console.log('[QUIZ] surah API fail, using local bank'); return null; }
 }
 
 // Returns true when the guess was correct (round ended with a winner).
@@ -3412,11 +3481,30 @@ async function handleCommands(sock, msg, sessionChatId) {
             await sendText(sock, from, '🌍 تم ضبط دولة تنبيهات رمضان: *' + country + '*\nالمدينة الحالية: ' + (settings.ramadanCity || 'بورتسودان'), msg);
             return true;
         }
+        // إيقاف/تفعيل التنبيهات بس (الحكمة والاستغفار والأذان والسحور) — بدون إيقاف وضع رمضان كامل
+        if (low.startsWith('تنبيهات ')) {
+            const w = low.slice('تنبيهات '.length).trim();
+            if (w === 'ايقاف' || w === 'إيقاف' || w === 'off') {
+                if (!isOwner) { await sendText(sock, from, '❌ وضع رمضان للمالك فقط.', msg); return true; }
+                setSessionSetting(sessionChatId, 'ramadanReminders', false);
+                await sendText(sock, from, '🔕 تم إيقاف تنبيهات رمضان (الحكمة والاستغفار والأذان والسحور).\nوضع رمضان وحظر الموسيقى لسه شغالين — لإيقاف كل شيء: .رمضان ايقاف', msg);
+                return true;
+            }
+            if (w === 'تفعيل' || w === 'تشغيل' || w === 'on') {
+                if (!isOwner) { await sendText(sock, from, '❌ وضع رمضان للمالك فقط.', msg); return true; }
+                setSessionSetting(sessionChatId, 'ramadanReminders', true);
+                await sendText(sock, from, '🔔 تم تفعيل تنبيهات رمضان.', msg);
+                return true;
+            }
+            await sendText(sock, from, '❌ مثال: .رمضان تنبيهات ايقاف أو .رمضان تنبيهات تفعيل', msg);
+            return true;
+        }
         // الحالة والعدّاد
         const st = ramadan.getRamadanStatus();
         const city = settings.ramadanCity || 'بورتسودان';
         const country = settings.ramadanCountry || 'السودان';
         const mode = settings.ramadanMode ? 'مفعّل ✅' : 'متوقف 🔒';
+        const reminders = settings.ramadanReminders === false ? 'متوقفة 🔕' : 'مفعّلة 🔔';
         let head;
         if (st.phase === 'before') head = `🌙 *رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ*\nباقي *${st.daysUntil} يوم* على رمضان\nيبدأ 1 رمضان — الاثنين 8 فبراير 2027 (حسب تقويم أم القرى، والبداية الفعلية برؤية الهلال)`;
         else if (st.phase === 'during') head = `🌙 *رمضان ${ramadan.RAMADAN_YEAR_HIJRI}هـ — اليوم ${st.dayOf}*\nباقي *${st.daysLeft} يوم* على نهايته\nينتهي 29 رمضان — الاثنين 8 مارس 2027، وعيد الفطر ≈ الثلاثاء 9 مارس`;
@@ -3429,7 +3517,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         }
         const t = await ramadan.fetchTimings(city, country);
         const times = t ? `\n\n🕌 *مواقيت اليوم — ${city}، ${t.countryAr || country}*\nالفجر (الإمساك): ${t.timings.Fajr}\nالمغرب (الإفطار): ${t.timings.Maghrib}` : '';
-        await sendText(sock, from, head + times + `\n\n📍 مدينة التنبيهات: ${city}، ${country}\nوضع رمضان: ${mode}\n\nللتفعيل: .رمضان تفعيل\nلتغيير المدينة: .رمضان مدينة <اسم>\nلتغيير الدولة: .رمضان دولة <اسم>`, msg);
+        await sendText(sock, from, head + times + `\n\n📍 مدينة التنبيهات: ${city}، ${country}\nوضع رمضان: ${mode}\nالتنبيهات: ${reminders}\n\nللتفعيل: .رمضان تفعيل\nلإيقاف التنبيهات بس: .رمضان تنبيهات ايقاف\nلتغيير المدينة: .رمضان مدينة <اسم>\nلتغيير الدولة: .رمضان دولة <اسم>`, msg);
         return true;
     }
 
@@ -4279,9 +4367,12 @@ module.exports = {
     cacheMessage,
     getCachedMessage,
     updateCachedMessage,
-    // للاختبارات: بنك أسئلة المسابقة الدينية + الأذكار + كتب الأحاديث
+    // للاختبارات: بنك أسئلة المسابقة الدينية + الأذكار + كتب الأحاديث + مولّد الأسئلة من القرآن
     ISLAMIC_QUIZ_QUESTIONS,
     pickIslamicQuizQuestions,
+    buildIslamicQuizQuestions,
+    fetchIslamicQuizQuestions,
+    cleanSurahName,
     HADITH_BOOKS,
     resolveHadithBook,
     ADHKAR,
