@@ -2880,7 +2880,11 @@ async function handleCommands(sock, msg, sessionChatId) {
     const sender = msg.key.participant || from;
     const senderN = sender.split('@')[0];
 
-    const text = msg.message?.conversation
+    // رد على قائمة تفاعلية (ضغطة على قسم/زر): واتساب بيبعت selectedRowId
+    // بدل نص عادي — بنعامله كأنه الأمر نفسه (مثلاً: .القائمة التنزيلات)
+    const text = msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId
+        || msg.message?.buttonsResponseMessage?.selectedButtonId
+        || msg.message?.conversation
         || msg.message?.extendedTextMessage?.text
         || msg.message?.imageMessage?.caption
         || msg.message?.videoMessage?.caption
@@ -3012,6 +3016,25 @@ async function handleCommands(sock, msg, sessionChatId) {
         // قسم واحد بس؟ .القائمة تحميل — .القائمة يوتيوب ... (نظام الأقسام)
         const section = getSectionMenu(q);
         if (section) { await sendText(sock, from, section, msg); return true; }
+        // قائمة تفاعلية (نظام الأقسام زي باقي البوتات): زر "الأقسام" بيفتح
+        // قائمة فيها كل قسم — تضغط على القسم وتشوف أوامره. لو الإرسال فشل
+        // (جهاز ما بيدعم القوائم)، بنرجع للقائمة العادية (صورة + نص).
+        const menuRows = MENU_SECTIONS.map(([title, cmds]) => ({
+            title: title.replace(/_/g, ' '),
+            rowId: `.القائمة ${title}`,
+            description: `${cmds.length} أمر — اضغط عشان تشوفها`
+        }));
+        let listSent = false;
+        try {
+            await sock.sendMessage(from, {
+                text: `📋 *قائمة بوت إيتاشي*\n\nاضغط على زر "الأقسام" تحت واختار القسم 👇\nأو اكتب: .القائمة <اسم القسم>`,
+                footer: '⚡ 𝐈𝐭𝐚𝐜𝐡𝐢 𝐌𝐃 BOT',
+                buttonText: 'الأقسام',
+                sections: [{ title: 'أقسام البوت', rows: menuRows }],
+            }, { quoted: msg });
+            listSent = true;
+        } catch {}
+        if (!listSent) {
         // Image hamesha show hogi (this number's banner -> shared default -> local assets/menu.jpg -> default URL)
         const botImg = settings.botImg || getBotImg();
         const localImg = path.join(__dirname, 'assets', 'menu.jpg');
@@ -3027,6 +3050,7 @@ async function handleCommands(sock, msg, sessionChatId) {
         } catch {
             // Image fail ho to sirf text bhej do
             await sock.sendMessage(from, { text: getFullMenu() }, { quoted: msg });
+        }
         }
         // Menu song
         const songPath = getMenuSong();
