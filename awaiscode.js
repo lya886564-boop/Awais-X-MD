@@ -25,6 +25,7 @@ try { Jimp = require('jimp').Jimp; } catch {}
 const yt = require('./lib/youtube');
 const ramadan = require('./lib/ramadan');
 const aiMemory = require('./lib/ai-memory');
+const human = require('./lib/human-behavior');
 const { sendSectionsList, getInteractiveTapId } = require('./lib/interactive');
 const { toAudio, toSticker, parseClipRange } = require('./lib/converter');
 const { buildSoundSticker, audioBufferToOpus, sendSoundSticker, injectWhatsAppExif, buildWhatsAppStickerMeta } = require('./lib/sound-sticker');
@@ -2932,7 +2933,18 @@ async function fetchNewsBlackRate() {
     return cands[0] || null;
 }
 
+// الغلاف الخارجي: بيضمن إن "يكتب..." تتطفي (paused) بعد ما الرد يتبعت،
+// مهما كان طريق الخروج من المعالج (أمر، ذكاء، لعبة، خطأ...).
 async function handleCommands(sock, msg, sessionChatId) {
+    const humanState = {};
+    try {
+        return await handleCommandsCore(sock, msg, sessionChatId, humanState);
+    } finally {
+        if (humanState.stopTyping) { try { await humanState.stopTyping(); } catch {} }
+    }
+}
+
+async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     BOT_STATS.messages++;
     const from = msg.key.remoteJid;
     const isGroup = from.endsWith('@g.us');
@@ -2994,20 +3006,8 @@ async function handleCommands(sock, msg, sessionChatId) {
     const groupActive = !isGroup || activeGroups.includes(from);
     const aiChats = Array.isArray(settings.aiChats) ? settings.aiChats : [];
     const aiOn = aiChats.includes(from);
-    // Reply delay: wait 5-10 seconds before reacting or replying to other people's messages,
-    // so the bot does not answer instantly like a machine. The owner's own messages stay instant.
-    if (!isOwner && text && groupActive) {
-        await new Promise(r => setTimeout(r, 5000 + Math.floor(Math.random() * 5000)));
-    }
-    if (settings.autoreacts && !isFromMe && text && groupActive) {
-        const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
-        await react(sock, msg, emoji);
-    }
-
-    // Auto typing
-    if (settings.autotyping && text.startsWith('.') && groupActive) {
-        try { await sock.sendPresenceUpdate('composing', from); } catch {}
-    }
+    // التأخير العشوائي + "يكتب..." + نوم الليل: بوابة واحدة تحت، بعد فحص
+    // تفعيل المجموعة والحماية (lib/human-behavior.js).
 
     // واتساب بقى يستخدم LID (معرّف مرتبط) لبعض المشاركين في القروبات —
     // رقم الهاتف وحده ما بيكفي لمطابقة المشرفين (ده سبب شائع إن البوت
@@ -3057,6 +3057,73 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
     if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
+
+    // ── الحماية التلقائية (منع شتائم/رموز/روابط) ──
+    // بتشتغل دايماً، حتى بالليل ومن غير تأخير: الطرد حماية، ما رد محادثة.
+    async function runAutoSafety() {
+        if (!(isGroup && botAdmin && !isAdmin && !isFromMe)) return false;
+        if (settings.antigali && hasGali(text)) {
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *لغة مسيئة!*\n❌ طرد!\n${CONFIG.POWERED_BY}`, mentions: [sender] });
+            await new Promise(r => setTimeout(r, 800));
+            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
+            return true;
+        }
+        if (settings.antiemoji && isEmojiOnly(text)) {
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *رسائل الرموز فقط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
+            await new Promise(r => setTimeout(r, 800));
+            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
+            return true;
+        }
+        if (settings.antilink && /(https?:\/\/|www\.|t\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *الروابط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
+            await new Promise(r => setTimeout(r, 800));
+            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
+            return true;
+        }
+        return false;
+    }
+
+    // ── سلوك بشري: تأخير عشوائي 5–12 ثانية + "يكتب..." + نوم الليل ──
+    // الرسالة "بتستاهل رد" لو أمر، أو منشور قناة محوّل، أو رقم قسم على
+    // القائمة، أو إجابة لعبة شغالة، أو رسالة في محادثة الذكاء الدائم.
+    // الكلام العادي في المجموعة ما بيصحي البوت ولا بيخليه "يكتب".
+    const forwardedChannel = !!getForwardedChannelJid(msg);
+    const menuNumberReply = !hasPrefix && /^\d{1,2}$/.test(cmd)
+        && getQuotedText(msg).includes('قائمة بوت إيتاشي')
+        && parseInt(cmd, 10) >= 1 && parseInt(cmd, 10) <= MENU_SECTIONS.length;
+    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply
+        || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
+    // الحماية على الرسايل العادية قبل النوم/التأخير (الأوامر حمايتها في آخر
+    // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
+    if (!hasPrefix && !forwardedChannel && await runAutoSafety()) return true;
+    if (isOwner) {
+        // المالك فوري دايماً ومستثنى من النوم — يتحكم ويجرب في أي وقت
+        if (replyTrigger && settings.autotyping) humanState.stopTyping = await human.startTyping(sock, from);
+    } else if (human.isNightKhartoum()) {
+        // نوم الليل 00:00–07:00 بتوقيت السودان: ما في أوامر ولا ذكاء ولا
+        // ألعاب ولا تفاعلات تلقائية لغير المالك. رسالة نوم واحدة بس في
+        // المحادثة في الليلة، وبنفس التأخير البشري. الحماية والجدولة
+        // (رمضان/التذكيرات) شغالة زي ما هي.
+        if (replyTrigger) {
+            if (human.claimSleepNotice(sessionChatId, from)) {
+                humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping });
+                try { await sock.sendMessage(from, { text: human.SLEEP_MESSAGE }, { quoted: msg }); } catch {}
+            }
+            return true;
+        }
+        return true; // كلام عادي بالليل: سكوت تام (الحماية اشتغلت فوق)
+    } else if (replyTrigger) {
+        // تأخير عشوائي 5–12 ثانية، و"يكتب..." في آخره وتفضل أثناء تجهيز
+        // الرد (تنزيل/بحث/ذكاء) لحدي الإرسال — الغلاف بيطفيها بعدين.
+        humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping });
+    } else if (settings.autoreacts && !isFromMe && text) {
+        // تفاعل بس من غير رد: نفس الانتظار العشوائي، لكن من غير "يكتب..."
+        await human.humanWait(sock, from, { typing: false });
+    }
+    if (settings.autoreacts && !isFromMe && text) {
+        const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
+        await react(sock, msg, emoji);
+    }
 
     // ── إعادة توجيه منشور قناة: تفاعل ❤️ + متابعة، بدون بادئة ──
     if (await handleForwardedChannel(sock, msg, from)) return true;
@@ -4575,27 +4642,8 @@ async function handleWallpaper(sock, from, msg, q) {
         return true;
     }
 
-    // ── AUTO SAFETY (group non-admin) ──
-    if (isGroup && botAdmin && !isAdmin && !isFromMe) {
-        if (settings.antigali && hasGali(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *لغة مسيئة!*\n❌ طرد!\n${CONFIG.POWERED_BY}`, mentions: [sender] });
-            await new Promise(r => setTimeout(r, 800));
-            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
-            return true;
-        }
-        if (settings.antiemoji && isEmojiOnly(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *رسائل الرموز فقط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
-            await new Promise(r => setTimeout(r, 800));
-            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
-            return true;
-        }
-        if (settings.antilink && /(https?:\/\/|www\.|t\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *الروابط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
-            await new Promise(r => setTimeout(r, 800));
-            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
-            return true;
-        }
-    }
+    // ── AUTO SAFETY (group non-admin): الأوامر اللي ما اتنفذت فوق ──
+    if (await runAutoSafety()) return true;
 
     // ── ANIME GAMES: while a round is active, plain messages are guesses (checked before the AI) ──
     if (!hasPrefix && !isFromMe && text && activeGames.has(from)) {
@@ -4624,6 +4672,7 @@ async function handleWallpaper(sock, from, msg, q) {
 
 // Status handler (called from main)
 async function handleStatus(sock, msg, sessionChatId) {
+    if (human.isNightKhartoum()) return; // نايم: ما في مشاهدة/تفاعل حالة الساعة 3 صباحاً
     const settings = getSessionSettings(sessionChatId);
     if (!settings.statusSeen && !settings.statusReact) return;
 
@@ -4673,4 +4722,6 @@ module.exports = {
     fuzzyMatch,
     shuffleOptions,
     getSectionMenu,
+    // للاختبارات: التأخير العشوائي + يكتب... + نوم الليل
+    human,
 };
