@@ -26,7 +26,7 @@ const yt = require('./lib/youtube');
 const ramadan = require('./lib/ramadan');
 const aiMemory = require('./lib/ai-memory');
 const { sendSectionsList, getInteractiveTapId } = require('./lib/interactive');
-const { toAudio, toSticker } = require('./lib/converter');
+const { toAudio, toSticker, parseClipRange } = require('./lib/converter');
 const { buildSoundSticker, audioBufferToOpus, sendSoundSticker, injectWhatsAppExif, buildWhatsAppStickerMeta } = require('./lib/sound-sticker');
 
 // صوت محفوظ مؤقتاً لستيكر صوتي: chatJid -> { ogg, seconds, timer } (ينتهي بعد 5 دقائق)
@@ -3855,27 +3855,31 @@ async function handleCommands(sock, msg, sessionChatId) {
         }
         return { buffer: null, kind: null };
     }
+    // 7.12 = من الثانية 7 إلى الثانية 12 (نطاق، ما عدد عشري). الحد 10 ثواني.
+    function stickerClipError(clip, cmd) {
+        if (!clip?.error) return null;
+        if (clip.error === 'too_long') return `❌ المقطع أطول من 10 ثواني — اختار 10 ثواني أو أقل.\nمثال: ${cmd} 7.12 (من الثانية 7 إلى 12)`;
+        if (clip.error === 'range') return `❌ النهاية لازم تكون بعد البداية.\nمثال: ${cmd} 7.12 (من الثانية 7 إلى 12)`;
+        return `❌ ما فهمت الوقت.\nمثال: ${cmd} 7.12 (من الثانية 7 إلى 12)`;
+    }
     if (command === 'soundsticker') {
         // ستيكر صوتي: صوت الفيديو الأصلي، أو صوتك أنت (رسالة صوتية) مع صورة/فيديو.
         // الخطوة 1: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك،
         // الخطوة 2: ردّ على صورة أو فيديو بنفس الأمر عشان يتركب الستيكر بصوتك.
-        // ممكن تحدد بداية الصوت: .ستيكر_صوت 22.40 (يبدأ من الثانية 22.4) أو .ستيكر_صوت 1:22
-        const startAt = (() => {
-            const s = String(q || '').trim().replace(',', '.');
-            const m = s.match(/^(\d+):(\d{1,2})(?:\.(\d{1,3}))?$/);
-            if (m) return Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number('0.' + m[3]) : 0);
-            const n = Number(s);
-            return Number.isFinite(n) && n > 0 ? n : 0;
-        })();
+        // النطاق: .ستيكر_صوت 7.12 = يقص الفيديو وصوته من الثانية 7 إلى 12.
+        // .ستيكر_صوت 1.10 = من 1 إلى 10. رقم واحد (22 أو 1:22) = بداية + 6 ثواني.
+        const clip = parseClipRange(q);
+        const clipErr = stickerClipError(clip, '.ستيكر_صوت');
+        if (clipErr) { await sendText(sock, from, clipErr, msg); return true; }
         try {
             const media = await getStickerMedia(sock, from, msg);
             if (!media.buffer || !media.kind) {
-                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو.\nأو: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك، وبعدها ردّ على صورة/فيديو بنفس الأمر.\n💡 ممكن تحدد بداية الصوت: .ستيكر_صوت 22.40 (يبدأ من الثانية 22.4)', msg);
+                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو.\nأو: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك، وبعدها ردّ على صورة/فيديو بنفس الأمر.\n💡 لقص مقطع: .ستيكر_صوت 7.12 (من الثانية 7 إلى 12، الحد 10 ثواني)', msg);
                 return true;
             }
             if (media.kind === 'audio') {
                 await react(sock, msg, '🎙️');
-                const opus = await audioBufferToOpus(media.buffer, { startAt });
+                const opus = await audioBufferToOpus(media.buffer, { clip });
                 if (!opus) {
                     await sendText(sock, from, '❌ ما قدرت أحوّل الصوت ده، جرّب رسالة صوتية تانية.', msg);
                     return true;
@@ -3883,8 +3887,8 @@ async function handleCommands(sock, msg, sessionChatId) {
                 const old = pendingStickerVoice.get(from);
                 if (old?.timer) clearTimeout(old.timer);
                 const timer = setTimeout(() => pendingStickerVoice.delete(from), 5 * 60 * 1000);
-                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, timer, savedAt: Date.now() });
-                await sendText(sock, from, startAt > 0 ? `🎙️ تمام، حفظت صوتك من الثانية ${startAt}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
+                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, durationSec: opus.durationSec, timer, savedAt: Date.now() });
+                await sendText(sock, from, clip.isRange ? `🎙️ تمام، حفظت صوتك من الثانية ${clip.start} إلى ${clip.end}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : clip.start > 0 ? `🎙️ تمام، حفظت صوتك من الثانية ${clip.start}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
                 return true;
             }
             if (media.buffer.length > 32 * 1024 * 1024) {
@@ -3897,13 +3901,13 @@ async function handleCommands(sock, msg, sessionChatId) {
             if (pending) {
                 if (pending.timer) clearTimeout(pending.timer);
                 pendingStickerVoice.delete(from);
-                built = await buildSoundSticker(media.buffer, { externalAudio: { ogg: pending.ogg, seconds: pending.seconds }, isVideo: media.kind === 'video', startAt });
+                built = await buildSoundSticker(media.buffer, { externalAudio: { ogg: pending.ogg, seconds: pending.seconds, durationSec: pending.durationSec }, isVideo: media.kind === 'video', clip });
             } else {
                 if (media.kind !== 'video') {
                     await sendText(sock, from, '🔊 الصورة محتاجة صوت: أول ردّ على رسالة صوتية بالأمر .ستيكر_صوت عشان تحفظ صوتك، وبعدها ردّ على الصورة بنفس الأمر.', msg);
                     return true;
                 }
-                built = await buildSoundSticker(media.buffer, { isVideo: true, startAt });
+                built = await buildSoundSticker(media.buffer, { isVideo: true, clip });
             }
             if (!built) {
                 await sendText(sock, from, '❌ الفيديو ده ما فيه صوت — جرّب فيديو فيه صوت، أو احفظ صوتك أول (ردّ على رسالة صوتية بالأمر .ستيكر_صوت).', msg);
@@ -3912,9 +3916,9 @@ async function handleCommands(sock, msg, sessionChatId) {
             await sendSoundSticker(sock, from, built, msg);
             await sendText(sock, from, '🔊 تم إرسال الستيكر الصوتي! (اضغط على أيقونة الصوت في الستيكر عشان تسمعه)', msg);
         } catch (e) {
-            const m = String(e && e.message || '').match(/^START_BEYOND_DURATION:(\d+)/);
+            const m = String(e && e.message || '').match(/^START_BEYOND_DURATION:([\d.]+)/);
             if (m) {
-                await sendText(sock, from, `❌ الصوت مدته ${m[1]} ثواني بس — الثانية اللي اخترتها أكبر من مدته. اختار ثانية أقل.`, msg);
+                await sendText(sock, from, `❌ الملف مدته ${m[1]} ثانية بس — البداية اللي اخترتها بعد نهايته. اختار بداية أقل.`, msg);
                 return true;
             }
             console.log('Sound sticker error:', e.message);
@@ -3928,7 +3932,7 @@ async function handleCommands(sock, msg, sessionChatId) {
             const media = await getStickerMedia(sock, from, msg);
             if (!media.buffer || media.kind === 'audio') {
                 await sendText(sock, from, command === 'vsticker'
-                    ? '🎬 ردّ على فيديو بالأمر .ستيكر_فيديو لصنع ستيكر فيديو متحرك.'
+                    ? '🎬 ردّ على فيديو بالأمر .ستيكر_فيديو لصنع ستيكر فيديو متحرك.\n💡 لقص مقطع: .ستيكر_فيديو 7.12 (من الثانية 7 إلى 12، الحد 10 ثواني)'
                     : '🎨 ردّ على صورة/فيديو بالأمر .sticker لصنع ملصق.', msg);
                 return true;
             }
@@ -3936,10 +3940,20 @@ async function handleCommands(sock, msg, sessionChatId) {
                 await sendText(sock, from, '❌ الفيديو كبير جداً (الحد 32 ميجا)، جرّب مقطع أقصر.', msg);
                 return true;
             }
+            const clip = parseClipRange(q);
+            if (media.kind === 'video') {
+                const clipErr = stickerClipError(clip, command === 'vsticker' ? '.ستيكر_فيديو' : '.sticker');
+                if (clipErr) { await sendText(sock, from, clipErr, msg); return true; }
+            }
             await react(sock, msg, '🎨');
-            const webp = await toSticker(media.buffer, media.kind === 'video');
+            const webp = await toSticker(media.buffer, media.kind === 'video', { clip });
             await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
         } catch (e) {
+            const m = String(e && e.message || '').match(/^START_BEYOND_DURATION:([\d.]+)/);
+            if (m) {
+                await sendText(sock, from, `❌ الفيديو مدته ${m[1]} ثانية بس — البداية اللي اخترتها بعد نهايته. اختار بداية أقل.`, msg);
+                return true;
+            }
             console.log('Sticker error:', e.message);
             await sendText(sock, from, '❌ فشل صنع الستيكر، جرّب فيديو أقصر أو صورة تانية.', msg);
         }
