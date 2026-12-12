@@ -39,6 +39,7 @@ const lunaSpelling = require('./lib/luna-spelling');
 const lunaPlus = require('./lib/luna-plus');
 const tempAdmin = require('./lib/temp-admin');
 const design = require('./lib/design');
+const { createFootballDetail } = require('./lib/football-detail');
 const { createMax } = require('./lib/max');
 const maxMedia = require('./lib/max-media');
 const telegramDl = require('./lib/telegram-download');
@@ -246,7 +247,7 @@ const MENU_SECTIONS = [
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","اسرق","أداة سرقة نقاط","تسريع","يومي","اشتغل","اصطاد","تعدين","هدية","المتفاعلين","بروفايل","إنجازات","رسايلي","عشوائي","المتصدرين","مسخرة"]],
     ["فعاليات", ["فعاليات","فعاليات ايموجي","فعاليات سباق كتابة","فعاليات شفرة","فعاليات ذاكرة"]],
-    ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
+    ["رياضة", ["مباريات","مباراة","قون","اهداف","تشكيلة","تبديلات","كروت","احصائيات_المباراة","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","طقس_3","الصلاة_التالية","أخبار","عملات_رقمية","تحويل_عملات","دولار","تعريب","تعريب_لعبة"]],
     ["ماكس", ["غياب","رجعت","ملاحظة","ملاحظاتي","مهمة","مهامي","تمت","دخل","صرف","ميزانيتي","بعثات","مكافأة_البعثات","تبني","حيواني","اطعم","rpg","اكس_او","حركة","مشنقة","حرف","وحدات","عمر","نسبة","عد_كلمات"]],
@@ -979,7 +980,7 @@ async function handleMatches(sock, from, msg, q) {
             title: `${leagueMeta(lg[0]).flag} ${lg[1]}${isYesterday ? ' — أمس' : ''}`,
             target, perLeague: 12,
             groups: [{ code: lg[0], noHeader: true, events }],
-            footer: [`✦ الترتيب: .ترتيب_الدوري ${leagueMeta(lg[0]).cmd} • كل الدوريات: .مباريات${isYesterday ? ' امس' : ''}`],
+            footer: [`✦ الترتيب: .ترتيب_الدوري ${leagueMeta(lg[0]).cmd} • كل الدوريات: .مباريات${isYesterday ? ' امس' : ''}`, '✦ تفاصيل مباراة بالفريق: .قون برشلونة • .تشكيلة برشلونة'],
         }), msg);
         return;
     }
@@ -994,6 +995,7 @@ async function handleMatches(sock, from, msg, q) {
         footer: [
             `✦ لدوري معين: .مباريات انجليزي • ${isYesterday ? 'لليوم: .مباريات' : 'لأمس: .مباريات امس'}`,
             '✦ الترتيب: .ترتيب_الدوري انجليزي',
+            '✦ تفاصيل مباراة بالفريق: .قون برشلونة • .تشكيلة برشلونة',
         ],
     }), msg);
 }
@@ -1055,6 +1057,64 @@ async function handleTeamLogo(sock, from, msg, q) {
     } catch {
         await sendText(sock, from, '❌ ما قدرت أجيب الشعار هسه، جرب تاني بعد شوية', msg);
     }
+}
+
+// ── تفاصيل مباراة بالفريق (.مباراة/.قون/.اهداف/.تشكيلة/.تبديلات/.كروت/
+// .احصائيات_المباراة <فريق> [امس]) ──
+// الربط: مباريات اليوم بتوقيت الخرطوم في دورياتنا العشرة (نفس
+// espnDayEvents بـ dates الصريحة)، ولو الفريق ما لعب اليوم بنشوف أمس؛
+// «امس» الصريحة بتقصر البحث على أمس. بعدها ESPN summary للمباراة
+// الحقيقية دي بس. أوامر عند الطلب — ما في تنبيهات تلقائية جديدة،
+// والتأخير 5-12 ثانية والنوم الليلي وتفعيل المجموعات زي ما هي (بوابة
+// الأوامر العامة). العرض النقي في lib/football-detail.js.
+const footballDetail = createFootballDetail({ arTeam });
+const FOOTBALL_DETAIL_USAGE = '⚽ *تفاصيل مباراة*\n\nاكتب اسم الفريق (مباراة اليوم، أو أمس لو ما لعب اليوم):\n.قون برشلونة — آخر قون بالصناعة والتعليق والتوقع\n.اهداف برشلونة — كل الأهداف\n.تشكيلة برشلونة • .تبديلات برشلونة\n.كروت برشلونة • .احصائيات_المباراة برشلونة\n.مباراة برشلونة امس — مباراة أمس بالذات';
+async function handleFootballDetail(sock, from, msg, q, kind, deps = {}) {
+    const dayEvents = deps.dayEvents || espnDayEvents;
+    const fetchSummary = deps.fetchSummary || (async (code, id) => {
+        const r = await axios.get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${code}/summary?event=${id}`, { ...AX, timeout: 12000 });
+        return r.data || null;
+    });
+    const isYesterday = /(^|\s)(امس|امبارح|البارحه)(\s|$)/.test(normalizeArabicName(q || ''));
+    const teamQ = (q || '').trim().replace(/(^|\s)(امس|أمس|امبارح|البارحة|البارحه)(\s|$)/g, ' ').trim();
+    if (!teamQ) { await sendText(sock, from, FOOTBALL_DETAIL_USAGE, msg); return; }
+    const codes = [...new Set(Object.values(MATCH_LEAGUES).map(v => v[0]))];
+    const today = targetDayCAT(false);
+    const days = isYesterday ? [shiftDay(today, -1)] : [today, shiftDay(today, -1)];
+    let found = null, anyData = false;
+    for (const day of days) {
+        const results = await Promise.all(codes.map(c => dayEvents(c, day)));
+        if (results.some(r => r)) anyData = true;
+        const entries = codes.flatMap((code, i) => (results[i] || []).map(event => ({ code, event })));
+        const hit = footballDetail.findMatch(entries, teamQ);
+        if (hit.status === 'ambiguous') {
+            const names = hit.candidates.map(h => arTeam(h.team?.displayName, h.team?.shortDisplayName));
+            await sendText(sock, from, `❌ الاسم ده بيطابق أكتر من فريق لعب ${day === today ? 'اليوم' : 'أمس'}: ${names.join('، ')}\nاكتب الاسم كامل — مثال: .قون ${names[0]}`, msg);
+            return;
+        }
+        if (hit.status === 'ok') { found = { ...hit, day }; break; }
+    }
+    if (!found) {
+        await sendText(sock, from, anyData
+            ? `❌ ما لقيت مباراة لـ«${teamQ}» ${isYesterday ? 'أمس' : 'اليوم ولا أمس'} في الدوريات دي.\nشوف المباريات: .مباريات`
+            : '❌ ما قدرت أجيب المباريات هسه، جرب تاني بعد شوية', msg);
+        return;
+    }
+    let summary = null;
+    try { summary = await fetchSummary(found.code, found.event.id); } catch {}
+    const d = summary && footballDetail.parseSummary(summary);
+    if (!d) { await sendText(sock, from, '❌ لقيت المباراة لكن ما قدرت أجيب تفاصيلها من المصدر هسه، جرب تاني بعد شوية', msg); return; }
+    const queryTeam = arTeam(found.team?.displayName, found.team?.shortDisplayName);
+    const render = {
+        goal: () => footballDetail.renderLastGoal(d),
+        goals: () => footballDetail.renderGoals(d),
+        lineup: () => footballDetail.renderLineup(d, found.side),
+        subs: () => footballDetail.renderSubs(d),
+        cards: () => footballDetail.renderCards(d),
+        stats: () => footballDetail.renderStats(d),
+        match: () => footballDetail.renderMatch(d, queryTeam),
+    }[kind] || (() => footballDetail.renderMatch(d, queryTeam));
+    await sendText(sock, from, render(), msg);
 }
 
 // ── كلمات أغنية مترجمة (.كلمات <أغنية>) ──
@@ -4267,7 +4327,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','روابط_المجموعات':'grouplinks','مجموعاتي':'grouplinks','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ادمن_مؤقت':'tempadmin','أدمن_مؤقت':'tempadmin','ادمن_موقت':'tempadmin','مشرف_مؤقت':'tempadmin','المؤقتين':'tempadminlist','الموقتين':'tempadminlist','الغاء_المؤقت':'tempadmincancel','إلغاء_المؤقت':'tempadmincancel','الغاء_الموقت':'tempadmincancel','تمديد_المؤقت':'tempadminextend','تمديد_الموقت':'tempadminextend','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','تسريع':'speed','سرعة':'speed','المتفاعلين':'interactors','متفاعلين':'interactors','بروفايل':'profile','مستواي':'profile','مستوى':'profile','إنجازات':'achievements','انجازات':'achievements','رسايلي':'mycount','رسائلي':'mycount','عشوائي':'randommember','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','تسريع':'speed','سرعة':'speed','المتفاعلين':'interactors','متفاعلين':'interactors','بروفايل':'profile','مستواي':'profile','مستوى':'profile','إنجازات':'achievements','انجازات':'achievements','رسايلي':'mycount','رسائلي':'mycount','عشوائي':'randommember','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','مباراة':'matchdetail','مباراه':'matchdetail','قون':'lastgoal','هدف':'lastgoal','اخر_قون':'lastgoal','آخر_قون':'lastgoal','اهداف':'matchgoals','أهداف':'matchgoals','الاهداف':'matchgoals','الأهداف':'matchgoals','تشكيلة':'lineup','تشكيله':'lineup','التشكيلة':'lineup','تبديلات':'matchsubs','التبديلات':'matchsubs','كروت':'matchcards','الكروت':'matchcards','بطاقات_المباراة':'matchcards','احصائيات_المباراة':'matchstats','إحصائيات_المباراة':'matchstats','احصائيات_مباراة':'matchstats','ارقام_المباراة':'matchstats','أرقام_المباراة':'matchstats','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar','فعاليات':'activities','فعالية':'activities','لونا':'lunapanel','لوحة_لونا':'lunapanel','لوحه_لونا':'lunapanel'
     };
@@ -4990,6 +5050,10 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     if (command === 'matches') { await handleMatches(sock, from, msg, q); return true; }
     if (command === 'standings') { await handleStandings(sock, from, msg, q); return true; }
     if (command === 'teamlogo') { await handleTeamLogo(sock, from, msg, q); return true; }
+    if (['matchdetail', 'lastgoal', 'matchgoals', 'lineup', 'matchsubs', 'matchcards', 'matchstats'].includes(command)) {
+        const kind = { matchdetail: 'match', lastgoal: 'goal', matchgoals: 'goals', lineup: 'lineup', matchsubs: 'subs', matchcards: 'cards', matchstats: 'stats' }[command];
+        await handleFootballDetail(sock, from, msg, q, kind); return true;
+    }
     if (command === 'cleanram') { await handleCleanRam(sock, from, msg, isOwner); return true; }
     if (command === 'stats') { await handleStats(sock, from, msg, sessionChatId); return true; }
     if (command === 'remind') { await handleRemind(sock, from, msg, q); return true; }
@@ -6681,5 +6745,5 @@ module.exports = {
     saveGamePoints, lunaPlus, LUNA_MODELS, getLunaInlineMedia, senderSpeedActive, MENU_SECTIONS,
     // للاختبارات: نظام التصميم + دوال الكورة النقية (يوم الخرطوم/حالات/عرض)
     design, sendText, maxBot, handleMaxCommand, runMaxDueJobs, __setMaxDeps: (o) => Object.assign(MAX_DEPS, o || {}),
-    football: { shiftDay, targetDayCAT, dayCAT, dateStrForDay, selectDayEvents, matchState, matchCounters, fmtMatch, renderMatches, renderStandings, espnDayEvents, arTeam, LEAGUE_META },
+    football: { shiftDay, targetDayCAT, dayCAT, dateStrForDay, selectDayEvents, matchState, matchCounters, fmtMatch, renderMatches, renderStandings, espnDayEvents, arTeam, LEAGUE_META, detail: footballDetail, handleFootballDetail },
 };
