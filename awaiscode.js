@@ -2819,7 +2819,6 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
         // ما في عدد رسائل ولا نقاط في سياق الونسة — لونا ما بتحسب رسائل الناس
         isGroup: from.endsWith('@g.us'), recentReplies,
         text: rest, emotion: itachiCall.emotionOf(rest),
-        dialect: opts.dialect || itachiCall.pickDialect(rest, opts.random),
     };
     // زهج حقيقي لكل محادثة+مرسل: تكرار/إغراق/إهانات. لو زهجت، رسالة
     // إنجليزية ساخرة واحدة بس فيها "افهم"، وبعدها بترجع عربي طوالي.
@@ -2843,7 +2842,7 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const namePrefix = ctx.name ? `يا ${ctx.name}، ` : '';
     const bareRecent = recentReplies.map(r => namePrefix && r.startsWith(namePrefix) ? r.slice(namePrefix.length) : r);
     if (!annoy.annoyed && (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim()))) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
-    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent], { dialect: ctx.dialect });
+    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent]);
     reply = itachiCall.addressByName(String(reply).trim().slice(0, 600), ctx.name);
     if (sessionChatId) {
         try {
