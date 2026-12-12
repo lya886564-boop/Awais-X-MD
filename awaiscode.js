@@ -2810,10 +2810,14 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
     const recentReplies = mem.history.filter(h => h.role === 'model').map(h => h.text).slice(-5);
     const senderJid = msg.key.participant || from;
+    const groupUsers = sessionChatId && from.endsWith('@g.us') ? activity.usersOf(getActivityStore(sessionChatId), from) : {};
+    const savedUser = groupUsers[senderJid] || groupUsers[msg.key.participantAlt] || {};
     const ctx = {
-        name: String(msg.pushName || '').trim().slice(0, 30),
+        // اسم واتساب بس: pushName الرسالة دي، وإلا pushName محفوظ من
+        // رسالة فاتت لنفس الزول في المجموعة. ما في اسم؟ ما بنخترع ولا رقم.
+        name: itachiCall.sanitizeWhatsAppName(msg.pushName) || itachiCall.sanitizeWhatsAppName(savedUser.name),
         points: sessionChatId ? (getGamePoints(sessionChatId)[senderJid]?.points ?? null) : null,
-        messages: sessionChatId && from.endsWith('@g.us') ? (activity.usersOf(getActivityStore(sessionChatId), from)[senderJid]?.count || 0) : 0,
+        messages: savedUser.count || 0,
         isGroup: from.endsWith('@g.us'), recentReplies,
     };
     if (apiKey) {
@@ -2825,9 +2829,11 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
             });
         } catch { reply = ''; }
     }
-    if (recentReplies.includes(String(reply).trim())) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
-    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, recentReplies);
-    reply = String(reply).trim().slice(0, 600);
+    const namePrefix = ctx.name ? `يا ${ctx.name}، ` : '';
+    const bareRecent = recentReplies.map(r => namePrefix && r.startsWith(namePrefix) ? r.slice(namePrefix.length) : r);
+    if (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim())) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
+    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent]);
+    reply = itachiCall.addressByName(String(reply).trim().slice(0, 600), ctx.name);
     if (sessionChatId) {
         try {
             aiMemory.addTurn(sessionChatId, from, 'user', rest ? `${called} ${rest}` : called);
