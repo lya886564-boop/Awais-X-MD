@@ -35,6 +35,8 @@ const lunaActions = require('./lib/luna-actions');
 const lunaGames = require('./lib/luna-games');
 const lunaFact = require('./lib/luna-factcheck');
 const lunaSpelling = require('./lib/luna-spelling');
+const lunaPlus = require('./lib/luna-plus');
+const LUNA_MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 // الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
 // ماسنجر محادثاته بادئة messenger: وما بتتأثر.
 const isWhatsAppNight = (jid) => !String(jid || '').startsWith('messenger:') && human.isNightKhartoum();
@@ -225,6 +227,7 @@ const MENU_SECTIONS = [
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
     ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","اسرق","أداة سرقة نقاط","تسريع","يومي","اشتغل","اصطاد","تعدين","هدية","المتفاعلين","بروفايل","إنجازات","رسايلي","عشوائي","المتصدرين","مسخرة"]],
+    ["فعاليات", ["فعاليات","فعاليات ايموجي","فعاليات سباق كتابة","فعاليات شفرة","فعاليات ذاكرة"]],
     ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
@@ -272,7 +275,7 @@ const SECTION_ALIASES = {
     'حمايه': 'الحماية', 'حماية': 'الحماية',
     'صور': 'صور', 'صوره': 'صور',
     'ترفيه': 'ترفيه', 'مهام': 'مهام',
-    'عام': 'عام', 'دراسه': 'أدوات_الدراسة', 'مطور': 'أدوات_المطور',
+    'فعاليات': 'فعاليات', 'ايموجي': 'فعاليات', 'عام': 'عام', 'دراسه': 'أدوات_الدراسة', 'مطور': 'أدوات_المطور',
 };
 function getSectionMenu(query) {
     const q = String(query || '').trim();
@@ -1899,11 +1902,11 @@ async function callGemini(apiKey, userText, opts) {
     opts = opts || {};
     const post = opts.httpPost || axios.post;
     // لونا بتطلب ترتيبها (الأقوى المضبوط أولاً)؛ الباقي زي ما كان
-    const models = opts.models ? [...new Set([...opts.models, process.env.GEMINI_MODEL, ...GEMINI_MODELS].filter(Boolean))]
+    const models = opts.models ? [...new Set((opts.exactModels ? opts.models : [...opts.models, process.env.GEMINI_MODEL, ...GEMINI_MODELS]).filter(Boolean))]
         : [...new Set([geminiGoodModel, process.env.GEMINI_MODEL, ...GEMINI_MODELS].filter(Boolean))];
     const body = {
         system_instruction: { parts: [{ text: opts.systemText || AI_SYSTEM }] },
-        contents: aiMemory.buildContents(opts.history || [], userText),
+        contents: (() => { const c = aiMemory.buildContents(opts.history || [], userText); if (opts.inlineData && c.length) c[c.length-1].parts.push({ inlineData: opts.inlineData }); return c; })(),
         generationConfig: {
             temperature: opts.temperature != null ? opts.temperature : 0.7,
             maxOutputTokens: 2048 // thinking models ke tokens bhi isi mein ginay jaate hain
@@ -2140,8 +2143,10 @@ function getPlayerEntry(chatId, sender) {
 // الشراء في الخاص يشتغل في المجموعة والعكس. قراءة بس — ما بنعمل سجل جديد.
 function senderSpeedActive(chatId, sender, alt) {
     const pts = getGamePoints(chatId);
-    return [...new Set([sender, alt].filter(Boolean))]
-        .some(id => shop.speedRemainingMs(pts[id], human.nowMs()) > 0);
+    const raw = [sender, ...(Array.isArray(alt) ? alt : [alt])].filter(Boolean);
+    const ids = new Set();
+    for (const id of raw) { ids.add(id); ids.add(lunaStore.normId(id)); const n=lunaStore.normId(id); if (n.endsWith('@c.us')) ids.add(n.replace('@c.us','@s.whatsapp.net')); if (n.endsWith('@s.whatsapp.net')) ids.add(n.replace('@s.whatsapp.net','@c.us')); }
+    return [...ids].some(id => shop.speedRemainingMs(pts[id], human.nowMs()) > 0);
 }
 // تلميح المتجر (.تلميح): تلميح حقيقي من حالة اللعبة الشغالة، بدون كشف الإجابة
 function hintForGame(game) {
@@ -2908,6 +2913,30 @@ async function fetchIslamicQuizQuestions(n) {
     } catch (e) { console.log('[QUIZ] surah API fail, using local bank'); return null; }
 }
 
+
+// وسائط لونا: صورة/صوت الرسالة أو المقتبسة، inline فقط وبلا حفظ.
+async function getLunaInlineMedia(sock, from, msg, override) {
+    if (override !== undefined) return override;
+    const ctx = getContextInfo(msg);
+    const quoted = ctx?.quotedMessage?.viewOnceMessage?.message || ctx?.quotedMessage?.viewOnceMessageV2?.message || ctx?.quotedMessage;
+    const pick = m => m?.imageMessage ? ['imageMessage', m.imageMessage] : m?.audioMessage ? ['audioMessage', m.audioMessage] : null;
+    const own = pick(msg.message), q = own ? null : pick(quoted), hit = own || q;
+    if (!hit) return null;
+    const [type, meta] = hit;
+    const mime = String(meta.mimetype || (type === 'imageMessage' ? 'image/jpeg' : 'audio/ogg')).split(';')[0].trim().toLowerCase();
+    const allowed = type === 'imageMessage' ? ['image/jpeg','image/png','image/webp'] : ['audio/ogg','audio/mpeg','audio/wav','audio/mp4','audio/aac'];
+    if (!allowed.includes(mime)) return { error: 'نوع هذه الوسائط غير مدعوم عندي، فلن أدّعي أنني فهمتها.' };
+    try {
+        const dl = { logger: require('pino')({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage };
+        const target = own ? msg : { message: quoted, key: { remoteJid: from, id: ctx.stanzaId || msg.key.id, participant: ctx.participant } };
+        const buffer = await require('@whiskeysockets/baileys').downloadMediaMessage(target, 'buffer', {}, dl);
+        const max = type === 'imageMessage' ? 8*1024*1024 : 12*1024*1024;
+        if (!buffer || !buffer.length) return { error: 'لم أستطع تنزيل الوسائط، فلن أخترع محتواها.' };
+        if (buffer.length > max) return { error: 'الوسائط أكبر من حدي الآمن، أرسل صورة أو صوتاً أقصر.' };
+        return { kind: type === 'imageMessage' ? 'image' : 'audio', inlineData: { mimeType: mime, data: buffer.toString('base64') } };
+    } catch { return { error: 'لم أستطع قراءة الوسائط، فلن أخترع محتواها.' }; }
+}
+
 // ── نداء لونا بدون بادئة: "لونا احبك" (و"بوت" لسه شغال) ──
 // الذكاء بشخصية لونا + سياق المحادثة لو متاح، وإلا ردود محلية حسب النية.
 // المزاج بيتبدل بالكود لكل محادثة+مرسل: متمسخرة غالباً، ومرة عاطفية
@@ -2927,6 +2956,7 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     // رجّع اسماً كاملاً قديماً ملوثاً في رد «الحليب ام العصير». ما في
     // pushName هسه؟ بلا اسم نهائياً، في كل المسارات الحتمية والذكاء.
     const waName = itachiCall.sanitizeWhatsAppName(msg.pushName);
+    lunaPlus.learn(person, rest);
     // ردود قديمة ملوثة باسم مخترع ما بترجع للتعليمات ولا للذاكرة
     if (person) person.history = itachiCall.sanitizeLunaHistory(person.history, { name: waName });
     const mem = { history: person ? person.history : [] };
@@ -3009,9 +3039,11 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     }
     else if (!reply && apiKey) {
         try {
-            reply = await callGemini(apiKey, userText, {
-                history: mem.history, temperature: 0.6, models: ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'], // الأقوى المضبوط أولاً للونا، والخفيف احتياطي
-                systemText: itachiCall.personalityPrompt(mood, ctx), // بلا حقائق محادثة مشتركة: ما نخلط الناس
+            const media = await getLunaInlineMedia(sock, from, msg, opts.inlineMedia);
+            if (media && media.error) reply = media.error;
+            else reply = await callGemini(apiKey, media ? userText + '\nحلل ' + (media.kind === 'image' ? 'الصورة' : 'الصوت') + ' المرفق واذكر ما يظهر فعلاً فقط.' : userText, {
+                history: mem.history, temperature: 0.6, models: LUNA_MODELS, exactModels: true, inlineData: media && media.inlineData,
+                systemText: itachiCall.personalityPrompt(mood, ctx) + '\n' + lunaPlus.personaOf(lunaSettings.persona).prompt + '\nالحزن يلغي السخرية والحدة دائماً.\n' + lunaPlus.learningContext(person),
                 httpPost: opts.httpPost,
             });
             if (!itachiCall.isSafeLunaReply(reply, ctx)) reply = ''; // اخترع اسم/هوية/تكلف؟ الاحتياطي
@@ -3059,7 +3091,7 @@ async function startLunaGame(sock, from, msg, kind, opts) {
     const apiKey = opts.apiKey !== undefined ? opts.apiKey : (CONFIG.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '');
     if (apiKey && !opts.localOnly && ['odd', 'complete', 'truelie'].includes(k)) {
         try {
-            const raw = await callGemini(apiKey, lunaGames.aiPrompt(k), { temperature: 0.7, models: ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'], httpPost: opts.httpPost, systemText: 'أعد JSON فقط دون أي شرح.' });
+            const raw = await callGemini(apiKey, lunaGames.aiPrompt(k), { temperature: 0.7, models: LUNA_MODELS, exactModels: true, httpPost: opts.httpPost, systemText: 'أعد JSON فقط دون أي شرح.' });
             item = lunaGames.validateAiItem(k, raw);
         } catch { item = null; }
     }
@@ -3360,18 +3392,22 @@ const lunaSearchAt = new Map(), lunaScareAt = new Map();
 let lunaEditDelayMs = 700;
 // مزحة تخويف بس: رسالة واحدة بتتعدل خطوات (تعديل واتساب الحقيقي زي
 // .فحص_الاتصال)، وآخرها كشف صريح إنها مزحة. ما في ادعاء وصول لأي شيء.
-async function lunaHackerJoke(sock, from, msg) {
-    const steps = ['💀 وضع التخويف…', '💀 ▓░░░░░ محاكاة هكر', '💀 ▓▓▓░░░ محاكاة هكر', '💀 ▓▓▓▓▓▓ بوو! 😏',
-        'مزحة فقط: لا اختراق، ولا وصول لي إلى أي شيء. لكن لا تطلب مني البحث عن إهانتي مرة أخرى. 😏'];
-    let sent = null;
-    try { sent = await sock.sendMessage(from, { text: steps[0] }, { quoted: msg }); } catch {}
-    if (!sent || !sent.key) { try { await sock.sendMessage(from, { text: steps[4] }, { quoted: msg }); } catch {} return false; }
-    for (const step of steps.slice(1)) {
+const lunaHackerActive = new Set();
+async function lunaHackerJoke(sock, from, msg, opts) {
+    if (lunaHackerActive.has(from)) return false;
+    lunaHackerActive.add(from);
+    try {
+      const steps = lunaPlus.hackerSteps(opts && opts.random);
+      let sent = null;
+      try { sent = await sock.sendMessage(from, { text: steps[0] }, { quoted: msg }); } catch {}
+      if (!sent || !sent.key) { try { await sock.sendMessage(from, { text: steps[steps.length-1] }, { quoted: msg }); } catch {} return false; }
+      for (const step of steps.slice(1)) {
         await new Promise(r => setTimeout(r, lunaEditDelayMs));
         try { await sock.sendMessage(from, { text: step, edit: sent.key }); }
-        catch { try { await sock.sendMessage(from, { text: steps[4] }); } catch {} return false; }
-    }
-    return true;
+        catch { try { await sock.sendMessage(from, { text: steps[steps.length-1] }); } catch {} return false; }
+      }
+      return true;
+    } finally { lunaHackerActive.delete(from); }
 }
 async function lunaTryAutoLock(sock, from, store, sessionChatId, opts) {
     opts = opts || {};
@@ -3425,6 +3461,24 @@ async function lunaSchedulerTick(sessions, opts) {
                 }
                 delete g.autoLockUntil; delete g.lockKind; dirty = true; // ما مقفول؟ زول فتحو، نسينا
             } catch { /* بنحاول تاني في الفحص الجاي */ }
+        }
+
+        // حضور خفيف أثناء النشاط: مرة كل 90 دقيقة بالكثير، بعد 8 رسائل،
+        // مجموعة واحدة في الفحص، وبلا لعبة/قفل/إيقاف/ليل.
+        if (store.autoOn !== false && store.globalOn && now - (opts.startedAt || 0) >= LUNA_AUTO.startupGraceMs) {
+            for (const jid of groups) {
+                if (store.stoppedChats.includes(jid) || activeGames.has(jid)) continue;
+                const g = lunaStore.groupState(store, jid);
+                if ((g.autoLockUntil || 0) > now || !lunaPlus.shouldPresence(g, now, rnd)) continue;
+                let meta; try { meta = await sock.groupMetadata(jid); } catch { continue; }
+                if (meta.announce) continue;
+                const members = new Map();
+                for (const x of (meta.participants||[]).filter(x=>!lunaIsBot(sock,x))) for (const id of lunaIdsOf(x)) members.set(id,lunaStore.normId(x.id));
+                const mentions=[...new Set((g.recent||[]).map(x=>members.get(lunaStore.normId(x))).filter(Boolean))].slice(0,2);
+                g.lastPresenceAt=now; g.presenceCount=g.humanCount||0; dirty=true;
+                try { await sock.sendMessage(jid,{text:`${mentions.map(j=>'@'+j.split('@')[0]).join(' ')}${mentions.length?'\\n':''}${lunaPlus.PRESENCE_LINES[Math.floor(rnd()*lunaPlus.PRESENCE_LINES.length)%lunaPlus.PRESENCE_LINES.length]}`,mentions}); } catch {}
+                break;
+            }
         }
         // 2) إحياء الساكت، مجموعة واحدة بالكتير في الفحص الواحد
         if (store.autoOn !== false && store.globalOn && now - (opts.startedAt || 0) >= LUNA_AUTO.startupGraceMs) {
@@ -3562,7 +3616,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','روابط_المجموعات':'grouplinks','مجموعاتي':'grouplinks','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','تسريع':'speed','سرعة':'speed','المتفاعلين':'interactors','متفاعلين':'interactors','بروفايل':'profile','مستواي':'profile','مستوى':'profile','إنجازات':'achievements','انجازات':'achievements','رسايلي':'mycount','رسائلي':'mycount','عشوائي':'randommember','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
-        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar','لونا':'lunapanel','لوحة_لونا':'lunapanel','لوحه_لونا':'lunapanel'
+        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar','فعاليات':'activities','فعالية':'activities','لونا':'lunapanel','لوحة_لونا':'lunapanel','لوحه_لونا':'lunapanel'
     };
     command = ARABIC_COMMANDS[command] || command;
     let q = args.slice(1).join(' ').trim();
@@ -3584,7 +3638,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const aiChats = Array.isArray(settings.aiChats) ? settings.aiChats : [];
     const aiOn = aiChats.includes(from);
     // ⚡ جرعة التسريع: صاحبها بس ردودو 1–3 ثواني، الباقين 5–12 زي ما هم
-    const speedFast = senderSpeedActive(sessionChatId, sender, msg.key.participantAlt);
+    const speedFast = senderSpeedActive(sessionChatId, sender, [msg.key.participantAlt, msg.key.remoteJidAlt]);
     // التأخير العشوائي + "يكتب..." + نوم الليل: بوابة واحدة تحت، بعد فحص
     // تفعيل المجموعة والحماية (lib/human-behavior.js).
 
@@ -3717,10 +3771,12 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     if (lunaControl === 'stop' && !lunaData.stoppedChats.includes(from)) { lunaData.stoppedChats.push(from); lunaStore.save(sessionChatId, lunaData); }
     if (lunaControl === 'start') { lunaData.globalOn = true; lunaData.stoppedChats = lunaData.stoppedChats.filter(c => c !== from); lunaStore.save(sessionChatId, lunaData); }
     const quotedInfo = getContextInfo(msg);
-    const lunaQuoted = (!hasPrefix && !isFromMe && text && lunaData.quotedOn && !activeGames.has(from) && quotedInfo?.stanzaId)
+    const lunaQuoted = (!hasPrefix && !isFromMe && (text || msg.message?.imageMessage || msg.message?.audioMessage) && lunaData.quotedOn && !activeGames.has(from) && quotedInfo?.stanzaId)
         ? lunaStore.findMessage(lunaData, from, quotedInfo.stanzaId) : null;
     if (lunaStore.isStopped(lunaData, from) && !lunaControl) itachiParsed = null;
     const lunaQuotedTrigger = !!lunaQuoted && !lunaStore.isStopped(lunaData, from) && !lunaControl;
+    if (!itachiParsed && !hasPrefix && !isFromMe && !text && (msg.message?.audioMessage || msg.message?.imageMessage)
+        && (!isGroup || lunaQuotedTrigger) && !lunaStore.isStopped(lunaData, from)) itachiParsed = { called: 'لونا', rest: msg.message?.audioMessage ? 'اسمعي الصوت وردي' : 'شوفي الصورة وردي' };
     // آخر كلام بشري حقيقي في المجموعة المفعلة (المالك زاتو)، عشان لونا
     // تعرف متين الشات سكت. الحفظ مهدّى، ما مع كل رسالة.
     if (isGroup && !isFromMe && msg.message && !human.isStaleWhatsAppMessage(msg.messageTimestamp)
@@ -3752,10 +3808,11 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const lunaImageEvidence = (!isFromMe && msg.message?.imageMessage && !lunaStore.isStopped(lunaData, from))
         ? lunaFact.takePendingEvidence(lunaStore.groupState(lunaData, from), sender) : null;
     if (lunaImageEvidence) lunaStore.save(sessionChatId, lunaData);
+    const lunaHintReq = !!(lunaRest != null && activeGames.has(from) && /(ساعديني|ساعدني|تلميح|لمحي|ساعدينا)/.test(lunaRest));
     const lunaContra = (global.__lunaContra && global.__lunaContra.get(msg.key.id)) || null;
     if (global.__lunaContra) global.__lunaContra.delete(msg.key.id);
     const groupLinksPhrase = (!hasPrefix && isOwner && text) ? groupLinks.parseGroupLinksPhrase(cmd) : null;
-    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger || !!lunaAction || !!lunaGameReq || !!lunaMetaReq || !!lunaEvidenceReq || !!lunaContra || !!lunaFactReq || !!lunaSearchReq || !!lunaImageEvidence
+    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger || !!lunaAction || !!lunaGameReq || !!lunaMetaReq || !!lunaEvidenceReq || !!lunaContra || !!lunaFactReq || !!lunaSearchReq || !!lunaImageEvidence || lunaHintReq
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
     // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
@@ -3805,13 +3862,19 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         await sock.sendMessage(from, { text: 'استلمت الصورة. لا أستطيع التحقق من محتواها هنا، فلن أدّعي أنها تثبت شيئاً.' }, { quoted: msg });
         return true;
     }
+    if (lunaHintReq) {
+        const hint = hintForGame(activeGames.get(from));
+        if (!hint) { await sock.sendMessage(from,{text:'لا تلميح عادلاً لهذه الجولة.'},{quoted:msg}); return true; }
+        const e=getPlayerEntry(sessionChatId,sender);
+        if (!shop.consume(e,'hint')) { await sock.sendMessage(from,{text:'ألعب معكم، لكن التلميح ليس مجاناً: اشتر تلميحاً بـ .اشتري 1، ولن أكشف الإجابة.'},{quoted:msg}); return true; }
+        saveGamePoints(sessionChatId);
+        await sock.sendMessage(from,{text:`🌙 تلميح لونا العادل: ${hint}`},{quoted:msg}); return true;
+    }
     if (lunaSearchReq) {
         const kind = lunaFact.searchKind(lunaSearchReq.query);
         const ckey = from + '|' + sender;
         if (kind === 'hostile') {
-            if (Date.now() - (lunaScareAt.get(ckey) || 0) < 10 * 60000) { await sock.sendMessage(from, { text: 'المزحة مرة واحدة تكفي. اطلب بحثاً محترماً.' }, { quoted: msg }); return true; }
-            lunaScareAt.set(ckey, Date.now());
-            await lunaHackerJoke(sock, from, msg);
+            await lunaHackerJoke(sock, from, msg); // كل مرة؛ منع التزامن في نفس الشات فقط
             return true;
         }
         if (kind === 'private') { await sock.sendMessage(from, { text: 'لن أبحث عن بيانات شخصية عن الناس.' }, { quoted: msg }); return true; }
@@ -3923,6 +3986,29 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         }
     }
 
+
+    // أمر مالك خاص صامت لغيره (لا قائمة ولا اقتراح)
+    if (hasPrefix && command === 'زيادة_النقاط') {
+        const exactOwner=[sender,msg.key.participant,msg.key.participantAlt,msg.key.remoteJidAlt].some(isOwnerJid);
+        if (!exactOwner || !/@(s\.whatsapp\.net|lid)$/.test(from)) return true;
+        const raw=String(q||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+        if (!/^\d+$/.test(raw) || Number(raw)<1 || Number(raw)>100000) { await sendText(sock,from,'اكتب عدداً صحيحاً من 1 إلى 100000.',msg); return true; }
+        const e=getPlayerEntry(sessionChatId,'249120591509@s.whatsapp.net'); e.points=(e.points||0)+Number(raw); saveGamePoints(sessionChatId);
+        await sendText(sock,from,`✅ أضفت ${Number(raw)} نقطة. رصيدك: ${e.points}`,msg); return true;
+    }
+    if (command === 'activities') {
+        if (!lunaStore.settingsOf(lunaData).activitiesOn) { await sendText(sock,from,'الفعاليات مقفولة من لوحة المالك 🌙',msg); return true; }
+        const arg=String(q||'').trim();
+        if (!arg || /^[12]$/.test(arg)) {
+            const pages=['╔══ ✦ *الفعاليات 1/2* ✦ ══╗\n.فعاليات ايموجي\n.فعاليات لغز ايموجي\n.فعاليات سباق كتابة\n.فعاليات الغريب\n.فعاليات أكملي المثل\n.فعاليات صح ولا كذب\n.فعاليات 2\n╚════════════════╝',
+            '╔══ ✦ *الفعاليات 2/2* ✦ ══╗\n.فعاليات حروف مبعثرة\n.فعاليات متتالية\n.فعاليات عاصمة\n.فعاليات أنمي صعب\n.فعاليات شفرة\n.فعاليات ذاكرة\n.فعاليات عشوائية\n╚════════════════╝'];
+            await sendText(sock,from,pages[arg==='2'?1:0],msg); return true;
+        }
+        const req=/عشوائ/.test(arg)?{kind:'random'}:(lunaGames.parseGameRequest('اعملي فعالية '+arg)||lunaGames.parseGameRequest(arg));
+        if (!req || req.kind==='list') { await sendText(sock,from,'شوف .فعاليات واختر واحدة.',msg); return true; }
+        await startLunaGame(sock,from,msg,req.kind,{}); return true;
+    }
+
     // ── PERMISSIONS ──
     // Commands that change the bot's settings are for the OWNER only — رقم المالك 0120591509.
     // على بوت 8035 رسائل المالك من هاتفه ما بتكون fromMe، فالمالك يُعرف برقمه (isOwner)
@@ -3955,7 +4041,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
         const ls = lunaStore.settingsOf(lunaData);
         let done = '', page = 1, m2;
-        if ((m2 = sub.match(/^[123]$/))) page = Number(sub);
+        if ((m2 = sub.match(/^[1234]$/))) page = Number(sub);
         else if (/^(ايقاف|اقفلي|وقف|توقفي)$/.test(sub)) { lunaData.globalOn = false; done = 'توقفت لونا في كل المحادثات.'; }
         else if (/^(تشغيل|اشتغلي|شغلي|ارجعي)$/.test(sub)) { lunaData.globalOn = true; done = 'اشتغلت لونا تاني.'; }
         else if (/^اقتباس (ايقاف|وقف)$/.test(sub)) { lunaData.quotedOn = false; done = 'اتقفل رد الاقتباس.'; }
@@ -3972,17 +4058,50 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         else if ((m2 = sub.match(/^(صرامه|صارمه|صعوبه) ([0-2])$/))) { ls.toughness = Number(m2[2]); done = `الصرامة: ${ls.toughness}.`; }
         else if ((m2 = sub.match(/^(قفل|مده القفل) (\d{1,3})( ثانيه| ثواني)?$/))) { ls.lockSeconds = Math.min(300, Math.max(5, Number(m2[2]))); done = `قفل الزهج: ${ls.lockSeconds} ثانية.`; }
         else if ((m2 = sub.match(/^(تعليق القروب|الوصف) (ايقاف|نادر|عادي)$/))) { ls.groupComment = { ايقاف: 'off', نادر: 'rare', عادي: 'normal' }[m2[2]]; done = `تعليق الاسم والوصف: ${m2[2]}.`; }
+        else if (lunaPlus.parsePersonaCommand(q)) {
+            const pc=lunaPlus.parsePersonaCommand(q);
+            if (pc.type==='set') { ls.persona=pc.persona.key; done=`صارت شخصية لونا: ${pc.persona.icon} ${pc.persona.name}.`; }
+            else if (pc.type==='list') { page=4; }
+            else if (pc.type==='status') { done=`الشخصية الحالية: ${lunaPlus.personaOf(ls.persona).name}.`; }
+            else done='الشخصية دي ما من العشر. اكتب .لونا الشخصيات';
+        }
         else if (sub && !/^(الحاله|حاله|status)$/.test(sub)) done = 'ما فهمت الأمر ده، شوف اللوحة تحت.';
         lunaData.settings = ls;
         if (done) lunaStore.save(sessionChatId, lunaData);
         const st = lunaStore.stats(lunaData);
         const onOff = v => v ? 'شغال ✅' : 'مقفول ⛔';
         const pages = [
-            `🌙 *لوحة تحكم لونا 1/3*\nالحالة: ${st.globalOn ? 'شغالة ✅' : 'موقوفة ⛔'}\nرد الاقتباس: ${onOff(st.quotedOn)}\nالحركات الذاتية: ${st.autoOn ? 'شغالة ✅' : 'مقفولة ⛔'}\nالفعاليات: ${onOff(ls.activitiesOn)} • حذف الكعب: ${onOff(ls.badSpeechOn)}\nالردود: ${{short:'قصيرة',medium:'متوسطة',long:'طويلة'}[ls.replyLength]} • ايموجي: ${onOff(ls.emojisOn)}\nكآبة ${ls.gloom}/2 • صرامة ${ls.toughness}/2 • قفل ${ls.lockSeconds} ثانية\nتعليق القروب: ${{off:'مقفول',rare:'نادر',normal:'عادي'}[ls.groupComment]} • محادثات موقوفة: ${st.stoppedChats}\nالذاكرة: ${st.people} شخص في ${st.chats} محادثة\n.لونا 2 للأوامر`,
-            `🌙 *لوحة لونا 2/3*\n.لونا ايقاف / تشغيل\n.لونا ذاتي ايقاف / تشغيل\n.لونا فعاليات ايقاف / تشغيل\n.لونا حذف الكعب ايقاف / تشغيل\n.لونا اقتباس ايقاف / تشغيل\n.لونا ايموجي ايقاف / تشغيل\n.لونا 3 للباقي`,
-            `🌙 *لوحة لونا 3/3*\n.لونا طول قصير / متوسط / طويل\n.لونا كآبة 0-2\n.لونا صرامة 0-2\n.لونا قفل 10\n.لونا تعليق القروب نادر / عادي / ايقاف\n.لونا تشغيل المحادثات\n.لونا مسح الذاكرة`,
+            lunaPlus.dashboard(lunaData, ls.persona) + `
+الحالة: ${st.globalOn ? 'شغالة ✅' : 'موقوفة ⛔'} • ذاتي: ${st.autoOn ? 'شغال ✅' : 'مقفول ⛔'}
+فعاليات: ${onOff(ls.activitiesOn)} • حذف الكعب: ${onOff(ls.badSpeechOn)}
+.لونا 2 للأوامر • .لونا 4 للشخصيات`,
+            `╔══ ✦ 🌙 *لوحة لونا 2/4* ✦ ══╗
+.لونا ايقاف / تشغيل
+.لونا ذاتي ايقاف / تشغيل
+.لونا فعاليات ايقاف / تشغيل
+.لونا حذف الكعب ايقاف / تشغيل
+.لونا اقتباس ايقاف / تشغيل
+.لونا ايموجي ايقاف / تشغيل
+.لونا 3 للباقي
+╚════════════════════╝`,
+            `╔══ ✦ 🌙 *لوحة لونا 3/4* ✦ ══╗
+.لونا طول قصير / متوسط / طويل
+.لونا كآبة 0-2
+.لونا صرامة 0-2
+.لونا قفل 10
+.لونا تعليق القروب نادر / عادي / ايقاف
+.لونا تشغيل المحادثات
+.لونا مسح الذاكرة
+╚════════════════════╝`,
+            lunaPlus.personaList(ls.persona),
         ];
-        await sendText(sock, from, `${done ? done + '\n\n' : ''}${pages[page - 1]}`, msg);
+        const panelBody = (done ? done + '\n\n' : '') + pages[page - 1];
+        try {
+            await sendSectionsList(sock, from, { body: panelBody, footer: '✦ LUNA ✦', buttonText: 'لوحة لونا', sections: [{ title:'لونا', rows:[
+                {id:'.لونا 1',title:'الشاشة',description:'التعلم والرسائل'},{id:'.لونا 4',title:'الشخصيات العشر',description:'تغيير الشخصية'},
+                {id:'.لونا كوني رومانسية',title:'رومانسية',description:'شاعرية خفيفة'},{id:'.لونا كوني صعبة معصبة',title:'صعبة معصبة',description:'حاسمة'},
+                {id:'.لونا كوني الأصلية',title:'الأصلية',description:'رجوع'},{id:'.لونا 2',title:'الأوامر',description:'التحكم'}]}] });
+        } catch { await sendText(sock, from, panelBody, msg); }
         return true;
     }
 
@@ -4003,7 +4122,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             description: `${cmds.length} أمر`,
         }));
         const numbered = MENU_SECTIONS.map(([title], i) => `${i + 1}. ${title.replace(/_/g, ' ')}`).join('\n');
-        const menuBody = `📋 *قائمة بوت إيتاشي*\n\n${numbered}\n\nاضغط على زر "الأقسام" تحت واختار القسم 👇\nأو رد برقم القسم على الرسالة دي، أو اكتب: .القائمة <اسم القسم>`;
+        const menuBody = `╔═══ ✦ 👑 *قائمة بوت إيتاشي* 👑 ✦ ═══╗\n${numbered}\n╚═══ ✦ اختر من زر الأقسام أو رد بالرقم ✦ ═══╝\n.القائمة <اسم القسم>`;
         let listSent = false;
         try {
             await sendSectionsList(sock, from, {
@@ -5819,5 +5938,5 @@ module.exports = {
     getPlayerEntry,
     awardGamePointsDetailed,
     getGamePoints,
-    saveGamePoints,
+    saveGamePoints, lunaPlus, LUNA_MODELS, getLunaInlineMedia, senderSpeedActive, MENU_SECTIONS,
 };
