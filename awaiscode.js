@@ -25,8 +25,12 @@ try { Jimp = require('jimp').Jimp; } catch {}
 const yt = require('./lib/youtube');
 const ramadan = require('./lib/ramadan');
 const aiMemory = require('./lib/ai-memory');
+const human = require('./lib/human-behavior');
+// الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
+// ماسنجر محادثاته بادئة messenger: وما بتتأثر.
+const isWhatsAppNight = (jid) => !String(jid || '').startsWith('messenger:') && human.isNightKhartoum();
 const { sendSectionsList, getInteractiveTapId } = require('./lib/interactive');
-const { toAudio, toSticker } = require('./lib/converter');
+const { toAudio, toSticker, parseClipRange } = require('./lib/converter');
 const { buildSoundSticker, audioBufferToOpus, sendSoundSticker, injectWhatsAppExif, buildWhatsAppStickerMeta } = require('./lib/sound-sticker');
 
 // صوت محفوظ مؤقتاً لستيكر صوتي: chatJid -> { ogg, seconds, timer } (ينتهي بعد 5 دقائق)
@@ -178,7 +182,7 @@ async function sendText(sock, from, text, msg) {
 async function sendWithTyping(sock, from, text, msg, chatId) {
     const settings = getSessionSettings(chatId);
     if (settings.autotyping) {
-        try { await sock.sendPresenceUpdate('composing', from); } catch {}
+        await human.safePresence(sock, 'composing', from);
         await new Promise(r => setTimeout(r, 800));
     }
     return sendText(sock, from, text, msg);
@@ -1182,6 +1186,7 @@ async function handleRemind(sock, from, msg, q) {
         const l = reminders.get(from) || [];
         const idx = l.findIndex(r => r.timer === timer);
         if (idx >= 0) l.splice(idx, 1);
+        if (isWhatsAppNight(from)) return; // تذكير وقته بالليل: بيتلغي بصمت، ما بيصحي واتساب ولا بيتراكم للصباح
         try { await sock.sendMessage(from, { text: `⏰ *تذكير!*\n\n${text}` }); } catch {}
     }, ms);
     list.push({ timer, text, at: Date.now() + ms });
@@ -1922,7 +1927,7 @@ async function handleGeminiAI(sock, from, msg, userText, sessionChatId) {
 
     try {
         await react(sock, msg, '🤖');
-        try { await sock.sendPresenceUpdate('composing', from); } catch {}
+        await human.safePresence(sock, 'composing', from);
 
         // ذاكرة المحادثة: آخر 20 تبادلاً + الحقائق المحفوظة بأمر .تذكر
         const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
@@ -2336,6 +2341,7 @@ async function askGuessRound(sock, from, msg) {
             }).catch(() => {});
         }
         game.timer = setTimeout(async () => {
+            if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
             const g = activeGames.get(from);
             if (!g || (g.type !== 'guess' && g.type !== 'anime') || g.advancing) return;
             g.advancing = true;
@@ -2444,6 +2450,7 @@ async function askQuizQuestion(sock, from, msg) {
         const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
         await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
         game.timer = setTimeout(async () => {
+            if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
             const g = activeGames.get(from);
             if (!g || g.type !== 'quiz' || g.advancing) return;
             g.advancing = true;
@@ -2495,6 +2502,7 @@ async function startRiddleGame(sock, from, msg) {
     const accepted = item.a.map(normalizeAnswer);
     const game = { type: 'riddle', answer: item.a[0], accepted, timer: null, startedAt: Date.now() };
     game.timer = setTimeout(async () => {
+        if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
         if (!activeGames.has(from)) return;
         activeGames.delete(from);
         try {
@@ -2514,6 +2522,7 @@ async function startNumberGame(sock, from, msg) {
     const target = 1 + Math.floor(Math.random() * 100);
     const game = { type: 'number', answer: String(target), target, timer: null, startedAt: Date.now() };
     game.timer = setTimeout(async () => {
+        if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
         if (!activeGames.has(from)) return;
         activeGames.delete(from);
         try {
@@ -2584,6 +2593,7 @@ async function advanceQuizRound(sock, from, msg) {
     await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_ROUND_SECONDS} ثانية`, msg);
     game.advancing = false;
     game.timer = setTimeout(async () => {
+        if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
         const g = activeGames.get(from);
         if (!g || g.type !== 'quizround' || g.advancing) return;
         g.advancing = true;
@@ -2932,9 +2942,24 @@ async function fetchNewsBlackRate() {
     return cands[0] || null;
 }
 
+// الغلاف الخارجي: بيضمن إن "يكتب..." تتطفي (paused) بعد ما الرد يتبعت،
+// مهما كان طريق الخروج من المعالج (أمر، ذكاء، لعبة، خطأ...).
 async function handleCommands(sock, msg, sessionChatId) {
+    const humanState = {};
+    try {
+        return await handleCommandsCore(sock, msg, sessionChatId, humanState);
+    } finally {
+        if (humanState.stopTyping) { try { await humanState.stopTyping(); } catch {} }
+    }
+}
+
+async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     BOT_STATS.messages++;
     const from = msg.key.remoteJid;
+    // واتساب مفصول أصلاً 21:00–04:00 CAT (awaismain.js) حتى للمالك؛
+    // دي حماية إضافية لو رسالة كانت في الطريق لحظة الفصل: سكوت تام،
+    // لا أوامر ولا ذكاء ولا ألعاب ولا حماية ولا رسالة نوم.
+    if (isWhatsAppNight(from)) return true;
     const isGroup = from.endsWith('@g.us');
     const isFromMe = msg.key.fromMe;
     const sender = msg.key.participant || from;
@@ -2994,20 +3019,8 @@ async function handleCommands(sock, msg, sessionChatId) {
     const groupActive = !isGroup || activeGroups.includes(from);
     const aiChats = Array.isArray(settings.aiChats) ? settings.aiChats : [];
     const aiOn = aiChats.includes(from);
-    // Reply delay: wait 5-10 seconds before reacting or replying to other people's messages,
-    // so the bot does not answer instantly like a machine. The owner's own messages stay instant.
-    if (!isOwner && text && groupActive) {
-        await new Promise(r => setTimeout(r, 5000 + Math.floor(Math.random() * 5000)));
-    }
-    if (settings.autoreacts && !isFromMe && text && groupActive) {
-        const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
-        await react(sock, msg, emoji);
-    }
-
-    // Auto typing
-    if (settings.autotyping && text.startsWith('.') && groupActive) {
-        try { await sock.sendPresenceUpdate('composing', from); } catch {}
-    }
+    // التأخير العشوائي + "يكتب..." + نوم الليل: بوابة واحدة تحت، بعد فحص
+    // تفعيل المجموعة والحماية (lib/human-behavior.js).
 
     // واتساب بقى يستخدم LID (معرّف مرتبط) لبعض المشاركين في القروبات —
     // رقم الهاتف وحده ما بيكفي لمطابقة المشرفين (ده سبب شائع إن البوت
@@ -3057,6 +3070,61 @@ async function handleCommands(sock, msg, sessionChatId) {
         return true;
     }
     if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
+
+    // ── الحماية التلقائية (منع شتائم/رموز/روابط) ──
+    // بتشتغل بالنهار من غير تأخير: الطرد حماية، ما رد محادثة. بالليل واتساب مفصول أصلاً.
+    async function runAutoSafety() {
+        if (!(isGroup && botAdmin && !isAdmin && !isFromMe)) return false;
+        if (settings.antigali && hasGali(text)) {
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *لغة مسيئة!*\n❌ طرد!\n${CONFIG.POWERED_BY}`, mentions: [sender] });
+            await new Promise(r => setTimeout(r, 800));
+            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
+            return true;
+        }
+        if (settings.antiemoji && isEmojiOnly(text)) {
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *رسائل الرموز فقط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
+            await new Promise(r => setTimeout(r, 800));
+            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
+            return true;
+        }
+        if (settings.antilink && /(https?:\/\/|www\.|t\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
+            await sock.sendMessage(from, { text: `🚫 @${senderN} *الروابط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
+            await new Promise(r => setTimeout(r, 800));
+            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
+            return true;
+        }
+        return false;
+    }
+
+    // ── سلوك بشري: تأخير عشوائي 5–12 ثانية + "يكتب..." + نوم الليل ──
+    // الرسالة "بتستاهل رد" لو أمر، أو منشور قناة محوّل، أو رقم قسم على
+    // القائمة، أو إجابة لعبة شغالة، أو رسالة في محادثة الذكاء الدائم.
+    // الكلام العادي في المجموعة ما بيصحي البوت ولا بيخليه "يكتب".
+    const forwardedChannel = !!getForwardedChannelJid(msg);
+    const menuNumberReply = !hasPrefix && /^\d{1,2}$/.test(cmd)
+        && getQuotedText(msg).includes('قائمة بوت إيتاشي')
+        && parseInt(cmd, 10) >= 1 && parseInt(cmd, 10) <= MENU_SECTIONS.length;
+    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply
+        || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
+    // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
+    // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
+    if (!hasPrefix && !forwardedChannel && await runAutoSafety()) return true;
+    if (isOwner) {
+        // المالك فوري بالنهار (بالليل الاتصال مفصول حتى ليهو)
+        if (replyTrigger && settings.autotyping) humanState.stopTyping = await human.startTyping(sock, from);
+    } else if (replyTrigger) {
+        // تأخير عشوائي 5–12 ثانية، و"يكتب..." في آخره وتفضل أثناء تجهيز
+        // الرد (تنزيل/بحث/ذكاء) لحدي الإرسال — الغلاف بيطفيها بعدين.
+        humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping });
+    } else if (settings.autoreacts && !isFromMe && text) {
+        // تفاعل بس من غير رد: نفس الانتظار العشوائي، لكن من غير "يكتب..."
+        await human.humanWait(sock, from, { typing: false });
+    }
+    if (isWhatsAppNight(from)) return true; // الليل دخل أثناء الانتظار: ما في إرسال
+    if (settings.autoreacts && !isFromMe && text) {
+        const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
+        await react(sock, msg, emoji);
+    }
 
     // ── إعادة توجيه منشور قناة: تفاعل ❤️ + متابعة، بدون بادئة ──
     if (await handleForwardedChannel(sock, msg, from)) return true;
@@ -3855,27 +3923,31 @@ async function handleCommands(sock, msg, sessionChatId) {
         }
         return { buffer: null, kind: null };
     }
+    // 7.12 = من الثانية 7 إلى الثانية 12 (نطاق، ما عدد عشري). الحد 10 ثواني.
+    function stickerClipError(clip, cmd) {
+        if (!clip?.error) return null;
+        if (clip.error === 'too_long') return `❌ المقطع أطول من 10 ثواني — اختار 10 ثواني أو أقل.\nمثال: ${cmd} 7.12 (من الثانية 7 إلى 12)`;
+        if (clip.error === 'range') return `❌ النهاية لازم تكون بعد البداية.\nمثال: ${cmd} 7.12 (من الثانية 7 إلى 12)`;
+        return `❌ ما فهمت الوقت.\nمثال: ${cmd} 7.12 (من الثانية 7 إلى 12)`;
+    }
     if (command === 'soundsticker') {
         // ستيكر صوتي: صوت الفيديو الأصلي، أو صوتك أنت (رسالة صوتية) مع صورة/فيديو.
         // الخطوة 1: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك،
         // الخطوة 2: ردّ على صورة أو فيديو بنفس الأمر عشان يتركب الستيكر بصوتك.
-        // ممكن تحدد بداية الصوت: .ستيكر_صوت 22.40 (يبدأ من الثانية 22.4) أو .ستيكر_صوت 1:22
-        const startAt = (() => {
-            const s = String(q || '').trim().replace(',', '.');
-            const m = s.match(/^(\d+):(\d{1,2})(?:\.(\d{1,3}))?$/);
-            if (m) return Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number('0.' + m[3]) : 0);
-            const n = Number(s);
-            return Number.isFinite(n) && n > 0 ? n : 0;
-        })();
+        // النطاق: .ستيكر_صوت 7.12 = يقص الفيديو وصوته من الثانية 7 إلى 12.
+        // .ستيكر_صوت 1.10 = من 1 إلى 10. رقم واحد (22 أو 1:22) = بداية + 6 ثواني.
+        const clip = parseClipRange(q);
+        const clipErr = stickerClipError(clip, '.ستيكر_صوت');
+        if (clipErr) { await sendText(sock, from, clipErr, msg); return true; }
         try {
             const media = await getStickerMedia(sock, from, msg);
             if (!media.buffer || !media.kind) {
-                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو.\nأو: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك، وبعدها ردّ على صورة/فيديو بنفس الأمر.\n💡 ممكن تحدد بداية الصوت: .ستيكر_صوت 22.40 (يبدأ من الثانية 22.4)', msg);
+                await sendText(sock, from, '🔊 ردّ على فيديو بالأمر .ستيكر_صوت لصنع ستيكر صوتي بصوت الفيديو.\nأو: ردّ على رسالة صوتية بنفس الأمر عشان تحفظ صوتك، وبعدها ردّ على صورة/فيديو بنفس الأمر.\n💡 لقص مقطع: .ستيكر_صوت 7.12 (من الثانية 7 إلى 12، الحد 10 ثواني)', msg);
                 return true;
             }
             if (media.kind === 'audio') {
                 await react(sock, msg, '🎙️');
-                const opus = await audioBufferToOpus(media.buffer, { startAt });
+                const opus = await audioBufferToOpus(media.buffer, { clip });
                 if (!opus) {
                     await sendText(sock, from, '❌ ما قدرت أحوّل الصوت ده، جرّب رسالة صوتية تانية.', msg);
                     return true;
@@ -3883,8 +3955,8 @@ async function handleCommands(sock, msg, sessionChatId) {
                 const old = pendingStickerVoice.get(from);
                 if (old?.timer) clearTimeout(old.timer);
                 const timer = setTimeout(() => pendingStickerVoice.delete(from), 5 * 60 * 1000);
-                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, timer, savedAt: Date.now() });
-                await sendText(sock, from, startAt > 0 ? `🎙️ تمام، حفظت صوتك من الثانية ${startAt}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
+                pendingStickerVoice.set(from, { ogg: opus.oggBuffer, seconds: opus.seconds, durationSec: opus.durationSec, timer, savedAt: Date.now() });
+                await sendText(sock, from, clip.isRange ? `🎙️ تمام، حفظت صوتك من الثانية ${clip.start} إلى ${clip.end}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : clip.start > 0 ? `🎙️ تمام، حفظت صوتك من الثانية ${clip.start}! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت` : '🎙️ تمام، حفظت صوتك! هسه ردّ على صورة أو فيديو بنفس الأمر .ستيكر_صوت', msg);
                 return true;
             }
             if (media.buffer.length > 32 * 1024 * 1024) {
@@ -3897,13 +3969,13 @@ async function handleCommands(sock, msg, sessionChatId) {
             if (pending) {
                 if (pending.timer) clearTimeout(pending.timer);
                 pendingStickerVoice.delete(from);
-                built = await buildSoundSticker(media.buffer, { externalAudio: { ogg: pending.ogg, seconds: pending.seconds }, isVideo: media.kind === 'video', startAt });
+                built = await buildSoundSticker(media.buffer, { externalAudio: { ogg: pending.ogg, seconds: pending.seconds, durationSec: pending.durationSec }, isVideo: media.kind === 'video', clip });
             } else {
                 if (media.kind !== 'video') {
                     await sendText(sock, from, '🔊 الصورة محتاجة صوت: أول ردّ على رسالة صوتية بالأمر .ستيكر_صوت عشان تحفظ صوتك، وبعدها ردّ على الصورة بنفس الأمر.', msg);
                     return true;
                 }
-                built = await buildSoundSticker(media.buffer, { isVideo: true, startAt });
+                built = await buildSoundSticker(media.buffer, { isVideo: true, clip });
             }
             if (!built) {
                 await sendText(sock, from, '❌ الفيديو ده ما فيه صوت — جرّب فيديو فيه صوت، أو احفظ صوتك أول (ردّ على رسالة صوتية بالأمر .ستيكر_صوت).', msg);
@@ -3912,9 +3984,9 @@ async function handleCommands(sock, msg, sessionChatId) {
             await sendSoundSticker(sock, from, built, msg);
             await sendText(sock, from, '🔊 تم إرسال الستيكر الصوتي! (اضغط على أيقونة الصوت في الستيكر عشان تسمعه)', msg);
         } catch (e) {
-            const m = String(e && e.message || '').match(/^START_BEYOND_DURATION:(\d+)/);
+            const m = String(e && e.message || '').match(/^START_BEYOND_DURATION:([\d.]+)/);
             if (m) {
-                await sendText(sock, from, `❌ الصوت مدته ${m[1]} ثواني بس — الثانية اللي اخترتها أكبر من مدته. اختار ثانية أقل.`, msg);
+                await sendText(sock, from, `❌ الملف مدته ${m[1]} ثانية بس — البداية اللي اخترتها بعد نهايته. اختار بداية أقل.`, msg);
                 return true;
             }
             console.log('Sound sticker error:', e.message);
@@ -3928,7 +4000,7 @@ async function handleCommands(sock, msg, sessionChatId) {
             const media = await getStickerMedia(sock, from, msg);
             if (!media.buffer || media.kind === 'audio') {
                 await sendText(sock, from, command === 'vsticker'
-                    ? '🎬 ردّ على فيديو بالأمر .ستيكر_فيديو لصنع ستيكر فيديو متحرك.'
+                    ? '🎬 ردّ على فيديو بالأمر .ستيكر_فيديو لصنع ستيكر فيديو متحرك.\n💡 لقص مقطع: .ستيكر_فيديو 7.12 (من الثانية 7 إلى 12، الحد 10 ثواني)'
                     : '🎨 ردّ على صورة/فيديو بالأمر .sticker لصنع ملصق.', msg);
                 return true;
             }
@@ -3936,10 +4008,20 @@ async function handleCommands(sock, msg, sessionChatId) {
                 await sendText(sock, from, '❌ الفيديو كبير جداً (الحد 32 ميجا)، جرّب مقطع أقصر.', msg);
                 return true;
             }
+            const clip = parseClipRange(q);
+            if (media.kind === 'video') {
+                const clipErr = stickerClipError(clip, command === 'vsticker' ? '.ستيكر_فيديو' : '.sticker');
+                if (clipErr) { await sendText(sock, from, clipErr, msg); return true; }
+            }
             await react(sock, msg, '🎨');
-            const webp = await toSticker(media.buffer, media.kind === 'video');
+            const webp = await toSticker(media.buffer, media.kind === 'video', { clip });
             await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
         } catch (e) {
+            const m = String(e && e.message || '').match(/^START_BEYOND_DURATION:([\d.]+)/);
+            if (m) {
+                await sendText(sock, from, `❌ الفيديو مدته ${m[1]} ثانية بس — البداية اللي اخترتها بعد نهايته. اختار بداية أقل.`, msg);
+                return true;
+            }
             console.log('Sticker error:', e.message);
             await sendText(sock, from, '❌ فشل صنع الستيكر، جرّب فيديو أقصر أو صورة تانية.', msg);
         }
@@ -4561,27 +4643,8 @@ async function handleWallpaper(sock, from, msg, q) {
         return true;
     }
 
-    // ── AUTO SAFETY (group non-admin) ──
-    if (isGroup && botAdmin && !isAdmin && !isFromMe) {
-        if (settings.antigali && hasGali(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *لغة مسيئة!*\n❌ طرد!\n${CONFIG.POWERED_BY}`, mentions: [sender] });
-            await new Promise(r => setTimeout(r, 800));
-            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
-            return true;
-        }
-        if (settings.antiemoji && isEmojiOnly(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *رسائل الرموز فقط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
-            await new Promise(r => setTimeout(r, 800));
-            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
-            return true;
-        }
-        if (settings.antilink && /(https?:\/\/|www\.|t\.me\/|chat\.whatsapp\.com\/)/i.test(text)) {
-            await sock.sendMessage(from, { text: `🚫 @${senderN} *الروابط ممنوعة!*\n❌ طرد!`, mentions: [sender] });
-            await new Promise(r => setTimeout(r, 800));
-            try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
-            return true;
-        }
-    }
+    // ── AUTO SAFETY (group non-admin): الأوامر اللي ما اتنفذت فوق ──
+    if (await runAutoSafety()) return true;
 
     // ── ANIME GAMES: while a round is active, plain messages are guesses (checked before the AI) ──
     if (!hasPrefix && !isFromMe && text && activeGames.has(from)) {
@@ -4610,6 +4673,7 @@ async function handleWallpaper(sock, from, msg, q) {
 
 // Status handler (called from main)
 async function handleStatus(sock, msg, sessionChatId) {
+    if (human.isNightKhartoum()) return; // واتساب مفصول بالليل: ما في مشاهدة/تفاعل حالة
     const settings = getSessionSettings(sessionChatId);
     if (!settings.statusSeen && !settings.statusReact) return;
 
@@ -4659,4 +4723,6 @@ module.exports = {
     fuzzyMatch,
     shuffleOptions,
     getSectionMenu,
+    // للاختبارات: التأخير العشوائي + يكتب... + نوم الليل
+    human,
 };
