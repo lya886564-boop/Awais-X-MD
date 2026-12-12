@@ -29,6 +29,7 @@ const human = require('./lib/human-behavior');
 const shop = require('./lib/shop');
 const activity = require('./lib/activity');
 const itachiCall = require('./lib/itachi-call');
+const groupLinks = require('./lib/group-links');
 // الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
 // ماسنجر محادثاته بادئة messenger: وما بتتأثر.
 const isWhatsAppNight = (jid) => !String(jid || '').startsWith('messenger:') && human.isNightKhartoum();
@@ -214,7 +215,7 @@ const MENU_SECTIONS = [
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","رمضان","مسابقة_دينية","أذكار","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
-    ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
+    ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","روابط_المجموعات","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["مهام", ["تصويت","متابعة"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
@@ -3120,7 +3121,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','أذكار':'adhkar','اذكار':'adhkar','مسابقة_دينية':'islamicquiz','مسابقة_اسلامية':'islamicquiz','اسئلة_دينية':'islamicquiz','أسئلة_دينية':'islamicquiz','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','رمضان':'ramadan','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
-        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
+        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','روابط_المجموعات':'grouplinks','مجموعاتي':'grouplinks','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','تسريع':'speed','سرعة':'speed','المتفاعلين':'interactors','متفاعلين':'interactors','بروفايل':'profile','مستواي':'profile','مستوى':'profile','إنجازات':'achievements','انجازات':'achievements','رسايلي':'mycount','رسائلي':'mycount','عشوائي':'randommember','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
@@ -3239,6 +3240,9 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     async function runAutoSafety() {
         if (!(isGroup && botAdmin && !isAdmin && !isFromMe)) return false;
         if (settings.antigali && hasGali(text)) {
+            // احذف رسالة الشتيمة للكل أولاً بمفتاحها زي ما وصلت (فيهو المشارك/LID)؛
+            // لو الحذف فشل، التحذير والطرد بيكملوا عادي.
+            try { await sock.sendMessage(from, { delete: msg.key }); } catch {}
             await sock.sendMessage(from, { text: `🚫 @${senderN} *لغة مسيئة!*\n❌ طرد!\n${CONFIG.POWERED_BY}`, mentions: [sender] });
             await new Promise(r => setTimeout(r, 800));
             try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
@@ -3269,7 +3273,9 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         && parseInt(cmd, 10) >= 1 && parseInt(cmd, 10) <= MENU_SECTIONS.length;
     // نداء لونا/بوت بدون بادئة (بداية الرسالة بس، وما من البوت نفسه عشان ما يرد على نفسه)
     const itachiParsed = (!hasPrefix && !isFromMe && text) ? itachiCall.parseItachiCall(cmd) : null;
-    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed
+    // «لونا جيبي روابط المجموعات» للمالك بس (مطابقة كاملة، ما بتكسر محادثة/ألعاب)
+    const groupLinksPhrase = (!hasPrefix && isOwner && text) ? groupLinks.parseGroupLinksPhrase(cmd) : null;
+    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
     // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
@@ -3308,9 +3314,21 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // مش بـ fromMe وحدها. Strangers who message the number can use normal commands
     // (.menu, .play ...) but cannot switch features on/off, change the banner, or enable auto-kick.
     const OWNER_ONLY = ['autoreacts', 'autotyping', 'autorecording', 'statusseen', 'statusreact', 'antidelete', 'antiedit',
-        'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner', 'stickerreact', 'stickerreactset', 'stickerreactdel'];
+        'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner', 'stickerreact', 'stickerreactset', 'stickerreactdel', 'grouplinks'];
     if (command && OWNER_ONLY.includes(command) && !isOwner) {
         await sendText(sock, from, '🔒 مالك هذا البوت فقط يمكنه استخدام هذا الأمر.', msg);
+        return true;
+    }
+
+    // روابط المجموعات الخاش فيها البوت: للمالك بس، والروابط في الخاص بس
+    // (.روابط_المجموعات [صفحة]، .مجموعاتي، أو «لونا جيبي روابط المجموعات»)
+    if (command === 'grouplinks' || groupLinksPhrase) {
+        const reply = await groupLinks.groupLinksReply(sock, {
+            isOwner, isGroup,
+            isPrivate: /@(s\.whatsapp\.net|lid)$/.test(from),
+            page: groupLinksPhrase ? groupLinksPhrase.page : groupLinks.parsePage(q)
+        });
+        await sendText(sock, from, reply, msg);
         return true;
     }
 
