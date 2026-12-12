@@ -37,6 +37,11 @@ const lunaFact = require('./lib/luna-factcheck');
 const lunaSpelling = require('./lib/luna-spelling');
 const lunaPlus = require('./lib/luna-plus');
 const tempAdmin = require('./lib/temp-admin');
+const design = require('./lib/design');
+const { createMax } = require('./lib/max');
+const maxMedia = require('./lib/max-media');
+const telegramDl = require('./lib/telegram-download');
+const gameArabize = require('./lib/game-arabize');
 const LUNA_MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 // الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
 // ماسنجر محادثاته بادئة messenger: وما بتتأثر.
@@ -187,8 +192,19 @@ async function react(sock, msg, emoji) {
     try { await sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } }); } catch {}
 }
 
-async function sendText(sock, from, text, msg) {
-    return sock.sendMessage(from, { text: text + CONFIG.BOT_FOOTER }, msg ? { quoted: msg } : undefined);
+// الإرسال النصي الموحّد: styleReply محافظ (lib/design.js) — عنوان عريض
+// قصير متعدد الأسطر ≤1800 يؤطر فوق/تحت والجسم حرفياً، الحالة (❌/✅...)
+// وكل ما عدا ذلك كما هو — وتوقيع واحد بالضبط (لو النص فيه POWERED_BY
+// أو التوقيع أصلاً ما بنضيف تاني).
+// opts.raw: بلا تأطير أبداً (سور/ديني حساس/base64/WHOIS/استخراج/كلمات طويلة).
+// opts.mentions: منشن حقيقي. opts.footer: false بلا توقيع، أو توقيع مخصص.
+async function sendText(sock, from, text, msg, opts = {}) {
+    const o = opts || {};
+    const styled = o.raw ? String(text) : design.styleReply(String(text));
+    const footer = o.footer === false ? '' : (typeof o.footer === 'string' ? o.footer : CONFIG.BOT_FOOTER);
+    const content = { text: design.withFooter(styled, footer, [CONFIG.POWERED_BY]) };
+    if (Array.isArray(o.mentions) && o.mentions.length) content.mentions = o.mentions;
+    return sock.sendMessage(from, content, msg ? { quoted: msg } : undefined);
 }
 
 async function sendWithTyping(sock, from, text, msg, chatId) {
@@ -231,7 +247,10 @@ const MENU_SECTIONS = [
     ["فعاليات", ["فعاليات","فعاليات ايموجي","فعاليات سباق كتابة","فعاليات شفرة","فعاليات ذاكرة"]],
     ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
-    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
+    ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","طقس_3","الصلاة_التالية","أخبار","عملات_رقمية","تحويل_عملات","دولار","تعريب","تعريب_لعبة"]],
+    ["ماكس", ["غياب","رجعت","ملاحظة","ملاحظاتي","مهمة","مهامي","تمت","دخل","صرف","ميزانيتي","بعثات","مكافأة_البعثات","تبني","حيواني","اطعم","rpg","اكس_او","حركة","مشنقة","حرف","وحدات","عمر","نسبة","عد_كلمات"]],
+    ["وسائط_ماكس", ["ملصق_لصورة","لقطة_فيديو","استخراج_صوت","معلومات_وسائط","تأثير_صورة","تأثير_صوت","ملصق_نص","تلجرام","رد_محفوظ","الردود_المحفوظة","كتم_مجدول","المجدول"]],
+    ["إدارة_ماكس", ["اضافة_عضو","صورة_المجموعة","مختفية","حظر_بوت","فك_حظر","المحظورين","تعطيل_امر","تفعيل_امر","موثوق","بادئة","حظر_جهة","خصوصية","صورة_البوت","تشخيص_البيئة"]]
 ];
 
 function menuRuntime() {
@@ -245,21 +264,18 @@ function getFullMenu() {
     try { version = require('./package.json').version || version; } catch {}
     const total = new Set(MENU_SECTIONS.flatMap(s => s[1])).size;
 
-    let out = `❖ ── ✦ *${'بوت ايتاشي متعدد الأجهزة'}* ✦ ── ❖\n\n`;
-    out += `╔═════ ⌈ *👑 ${'معلومات المستخدم'}* ⌋ ═════✧\n`;
-    out += `║ 🚀 *${'المالك:'}* ايتاشي (249120591509)\n`;
-    out += `║ 📂 *${'عدد الأوامر:'}* ${total}\n`;
-    out += `║ ⏱️ *${'مدة التشغيل:'}* ${menuRuntime()}\n`;
-    out += `║ ⚡ *${'بادئة الأوامر:'}* [ ${CONFIG.PREFIX} ]\n`;
-    out += `║ 🔐 *${'الوضع:'}* عام\n`;
-    out += `║ 📌 *${'الإصدار:'}* ${version}\n`;
-    out += `╚══════════════════════✧\n`;
-
+    const parts = [design.box('👑 بوت ايتاشي متعدد الأجهزة', [
+        `🚀 *المالك:* ايتاشي (249120591509)`,
+        `📂 *عدد الأوامر:* ${total}`,
+        `⏱️ *مدة التشغيل:* ${menuRuntime()}`,
+        `⚡ *بادئة الأوامر:* [ ${CONFIG.PREFIX} ]`,
+        `🔐 *الوضع:* عام`,
+        `📌 *الإصدار:* ${version}`,
+    ].join('\n'))];
     for (const [title, cmds] of MENU_SECTIONS) {
-        out += `╔═════ ⌈ *⚡ ${smallCaps(title)}* ⌋ ═════✧\n`;
-        for (const c of cmds) out += `║ ◈ \`${smallCaps(c)}\`\n`;
-        out += `╚══════════════════════✧\n`;
+        parts.push(design.box(`⚡ ${smallCaps(title)}`, cmds.map(c => `◈ \`${smallCaps(c)}\``).join('\n')));
     }
+    const out = parts.join('\n\n');
     return out.trim();
 }
 
@@ -271,6 +287,7 @@ const SECTION_ALIASES = {
     'ذكاء': 'الذكاء_الاصطناعي', 'ذكاءاصطناعي': 'الذكاء_الاصطناعي',
     'اسلامي': 'إسلاميات', 'اسلاميات': 'إسلاميات', 'اسلامية': 'إسلاميات',
     'انمي': 'ألعاب_أنمي', 'العاب': 'ألعاب', 'العاب_انمي': 'ألعاب_أنمي',
+    'ماكس': 'ماكس', 'وسائط': 'وسائط_ماكس', 'اداره': 'إدارة_ماكس', 'إداره': 'إدارة_ماكس',
     'رياضه': 'رياضة', 'رياضة': 'رياضة', 'مباريات': 'رياضة',
     'مجموعه': 'المجموعات', 'مجموعات': 'المجموعات', 'قروب': 'المجموعات',
     'حمايه': 'الحماية', 'حماية': 'الحماية',
@@ -287,10 +304,8 @@ function getSectionMenu(query) {
     const hit = MENU_SECTIONS.find(([t]) => (title && norm(t) === norm(title)) || norm(t) === nq || norm(t).includes(nq) || nq.includes(norm(t)));
     if (!hit) return null;
     const [t, cmds] = hit;
-    let out = `╔═════ ⌈ *✦ ${t}* ⌋ ═════✧\n`;
-    for (const c of cmds) out += `║ ◈ \`${smallCaps(c)}\`\n`;
-    out += `╚══════════════════════✧\n\nاكتب .القائمة عشان تشوف كل الأقسام`;
-    return out;
+    return design.box(t, cmds.map(c => `◈ \`${smallCaps(c)}\``).join('\n'))
+        + '\n\nاكتب .القائمة عشان تشوف كل الأقسام';
 }
 
 // نص الرسالة المقتبسة (لو المستخدم رد على رسالة) — لأي شكل (نص/صورة/تفاعلية)
@@ -307,11 +322,9 @@ function getQuotedText(m) {
 }
 
 // ── تزيين الرسايل ──
-// نفس ستايل القائمة (إطار ╔═ ⌈ ⌋) للردود المعلوماتية — العنوان مزخرف والجسم زي ما هو،
+// نظام التصميم الواحد (lib/design.js): إطار علوي/سفلي فقط والجسم حرفياً،
 // عشان أي اختبار بيدور على كلمات معينة يفضل شغال.
-function decoBox(title, body) {
-    return `╔═════ ⌈ *✦ ${title}* ⌋ ═════✧\n${body}\n╚══════════════════════✧`;
-}
+const decoBox = design.box;
 
 // ── YOUTUBE HELPERS (from original) ───────────────
 let ytActive = 0;
@@ -375,8 +388,8 @@ async function songDownload(sock, from, msg, query, mode) {
         await sendText(sock, from, `📥 جارٍ التحميل...\n*${info.title || 'صوت'}*`, msg);
         const res = await yt.download('audio', info.url, ytLog);
         if (!res || !res.ok || !res.buffer) {
-            console.log('[YT] audio fail:', ((res && res.errors) || []).join(' | '));
-            await sendText(sock, from, '❌ فشل التحميل! جرّبنا كل المصادر، حاول مرة أخرى بعد قليل.', msg);
+            console.log('[YT] audio fail:', ((res && res.errorMessages) || []).join(' | '));
+            await sendText(sock, from, (res && res.error && res.error.messageAr) || '❌ فشل التحميل، حاول مرة أخرى بعد قليل.', msg);
             return;
         }
 
@@ -442,16 +455,16 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
             return;
         }
 
-        await sendText(sock, from, `📥 جارٍ تحميل الفيديو (جودة ${VIDEO_QUALITY_LABEL[quality]})...\n*${info.title || 'فيديو'}*`, msg);
+        await sendText(sock, from, `📥 جارٍ تحميل الفيديو (لحدي ${VIDEO_QUALITY_LABEL[quality]}، الفعلية بتظهر مع الملف)...\n*${info.title || 'فيديو'}*`, msg);
         const res = await yt.download('video', info.url, ytLog, quality);
         if (!res || !res.ok || !res.buffer) {
-            console.log('[YT] video fail:', ((res && res.errors) || []).join(' | '));
-            await sendText(sock, from, '❌ فشل التحميل! جرّبنا كل المصادر، حاول مرة أخرى بعد قليل.', msg);
+            console.log('[YT] video fail:', ((res && res.errorMessages) || []).join(' | '));
+            await sendText(sock, from, (res && res.error && res.error.messageAr) || '❌ فشل التحميل، حاول مرة أخرى بعد قليل.', msg);
             return;
         }
 
         const title = res.title || info.title || 'video';
-        const cap = `✅ *${title}*\n🎬 الجودة: ${res.qualityLabel || VIDEO_QUALITY_LABEL[quality]}\n${CONFIG.POWERED_BY}`;
+        const cap = `✅ *${title}*${res.qualityLabel ? `\n🎬 الجودة الفعلية: ${res.qualityLabel}` : ''}\n${CONFIG.POWERED_BY}`;
         const fileName = `${safeFileName(title, 'video')}.mp4`;
         if (res.buffer.length > yt.LIMITS.videoInlineMaxBytes) {
             // Badi video inline fail ho jati hai -> document bana ke bhejo
@@ -553,21 +566,10 @@ async function handleTxtToFile(sock, from, msg, text) {
     }, { quoted: msg });
 }
 
-async function handleFileToTxt(sock, from, msg) {
-    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-    const doc = quoted?.documentMessage;
-    if (!doc) {
-        await sendText(sock, from, '❌ ردّ على ملف نصي بالأمر .filetotxt', msg);
-        return;
-    }
-    // Baileys download would be needed; placeholder
-    await sendText(sock, from, '📄 تحويل ملف إلى TXT: مدعوم للملفات النصية. (يحتاج منطق تحميل وقراءة)', msg);
-}
+async function handleFileToTxt(sock, from, msg) { return handleMaxFileToTxt(sock, from, msg); }
 
 // Extra student tools
-async function handleImg2Pdf(sock, from, msg) {
-    await sendText(sock, from, '🖼️ ردّ على صورة بالأمر .img2pdf\n(التحويل إلى PDF يحتاج إضافة مكتبتي sharp/pdf-lib)', msg);
-}
+async function handleImg2Pdf(sock, from, msg) { return handleMaxImg2Pdf(sock, from, msg); }
 
 async function handlePdf2Img(sock, from, msg) {
     await sendText(sock, from, '📑 ردّ على ملف PDF بالأمر .pdf2img', msg);
@@ -587,7 +589,7 @@ async function handleExtractWeb(sock, from, msg, url) {
         await react(sock, msg, '🌐');
         const r = await axios.get(url, { ...AX, timeout: 15000, maxContentLength: 2 * 1024 * 1024 });
         const text = (r.data || '').toString().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 3500);
-        await sendText(sock, from, `🌐 *تم الاستخراج من:* ${url}\n\n${text || 'لم يتم العثور على نص'}`, msg);
+        await sendText(sock, from, `🌐 *تم الاستخراج من:* ${url}\n\n${text || 'لم يتم العثور على نص'}`, msg, { raw: true });   // نص مستخرج: بلا إطار
     } catch (e) {
         await sendText(sock, from, `❌ فشل الاستخراج: ${e.message}`, msg);
     }
@@ -624,7 +626,7 @@ async function handleWhois(sock, from, msg, domain) {
     }
     try {
         const r = await axios.get(`https://api.whois.vu/?q=${encodeURIComponent(domain)}`, AX);
-        await sendText(sock, from, `🔍 *معلومات النطاق (WHOIS):* ${domain}\n\n\`\`\`${JSON.stringify(r.data, null, 2).slice(0, 3000)}\`\`\``, msg);
+        await sendText(sock, from, `🔍 *معلومات النطاق (WHOIS):* ${domain}\n\n\`\`\`${JSON.stringify(r.data, null, 2).slice(0, 3000)}\`\`\``, msg, { raw: true });   // WHOIS JSON: بلا إطار
     } catch (e) {
         await sendText(sock, from, `❌ فشل فحص النطاق: ${e.message}`, msg);
     }
@@ -769,6 +771,19 @@ const AR_TEAMS = {
     'Inter Milan': 'إنتر ميلان', 'Internazionale': 'إنتر ميلان', 'LASK Linz': 'لاسك لينز', 'LASK': 'لاسك لينز', 'Fenerbahce': 'فنربخشة', 'Bodo/Glimt': 'بودو غليمت', 'FC Porto': 'بورتو',
     'Shakhtar Donetsk': 'شاختار', 'Dinamo Zagreb': 'دينامو زغرب', 'Red Star Belgrade': 'النجم الأحمر', 'Crvena Zvezda': 'النجم الأحمر', 'Young Boys': 'يونغ بويز', 'BSC Young Boys': 'يونغ بويز', 'Club Brugge': 'كلوب بروج', 'Slovan Bratislava': 'سلوفان براتيسلافا', 'Sparta Prague': 'سبارتا براغ', 'Sturm Graz': 'شتورم غراتس', 'Salzburg': 'سالزبورغ', 'RB Salzburg': 'سالزبورغ', 'Qarabag': 'قره باغ', 'Qarabağ': 'قره باغ', 'Bodø/Glimt': 'بودو غليمت', 'Union Saint-Gilloise': 'يونيون سانت جيلواز',
     'PAOK': 'باوك', 'Olympiacos': 'أولمبياكوس', 'Panathinaikos': 'باناثينايكوس', 'FCSB': 'ستيوا بوخارست', 'Ferencváros': 'فرينتسفاروش', 'Ludogorets': 'لودوغوريتس', 'Midtjylland': 'ميتييلاند',
+    // صاعدو 2026-27 وأسماء ESPN الحالية وشائعة غائبة (2026-12-12) — فرق درجة أولى فعلاً، لا تُفلتر
+    'SC Paderborn 07': 'بادربورن', 'Paderborn': 'بادربورن', 'SV Elversberg': 'إلفرسبيرغ', 'Elversberg': 'إلفرسبيرغ', 'Málaga': 'ملقة', 'Malaga': 'ملقة', 'Racing Santander': 'راسينغ سانتاندير', 'Troyes': 'تروا', 'Schalke 04': 'شالكه', 'Schalke': 'شالكه', 'Frosinone': 'فروسينوني', 'Le Mans': 'لو مان',
+    'FC Cologne': 'كولن', '1. FC Union Berlin': 'يونيون برلين', 'Hamburg SV': 'هامبورغ', 'AS Roma': 'روما', 'Deportivo': 'ديبورتيفو لاكورونيا', 'Deportivo La Coruña': 'ديبورتيفو لاكورونيا', 'Lorient': 'لوريان', 'FC Lorient': 'لوريان', 'Le Havre AC': 'لوهافر', 'AJ Auxerre': 'أوكسير', 'AS Monaco': 'موناكو', 'Ajax Amsterdam': 'أياكس', 'Feyenoord Rotterdam': 'فاينورد',
+    'Man City': 'مانشستر سيتي', 'Man Utd': 'مانشستر يونايتد', 'Spurs': 'توتنهام', 'Nottm Forest': 'نوتنغهام فورست', 'C Palace': 'كريستال بالاس', 'Betis': 'ريال بيتيس', 'Rayo': 'رايو فايكانو', 'Athletic': 'أتلتيك بلباو', 'Atlético': 'أتلتيكو مدريد', 'Dortmund': 'بوروسيا دورتموند', 'Bayern': 'بايرن ميونخ', 'Leverkusen': 'باير ليفركوزن', 'Frankfurt': 'آينتراخت فرانكفورت', 'Bremen': 'فيردر بريمن', 'Gladbach': 'بوروسيا مونشنغلادباخ', 'PSG': 'باريس سان جيرمان', 'PSV': 'آيندهوفن', 'NEC': 'نيميخن', 'Sporting': 'سبورتينغ',
+    'Blackburn Rovers': 'بلاكبيرن', 'Stoke City': 'ستوك سيتي', 'Swansea City': 'سوانزي', 'Queens Park Rangers': 'كوينز بارك رينجرز', 'Preston North End': 'بريستون', 'Millwall': 'ميلوول', 'Derby County': 'ديربي كاونتي', 'Portsmouth': 'بورتسموث', 'Charlton Athletic': 'تشارلتون', 'Wrexham': 'ريكسهام', 'Birmingham City': 'برمنغهام', 'Oxford United': 'أكسفورد يونايتد', 'Sheffield Wednesday': 'شيفيلد وينزداي',
+    'Cádiz': 'قادش', 'Cadiz': 'قادش', 'Almería': 'ألميريا', 'Almeria': 'ألميريا', 'Granada': 'غرناطة', 'SD Eibar': 'إيبار', 'Eibar': 'إيبار', 'Real Zaragoza': 'سرقسطة', 'Sporting Gijón': 'سبورتينغ خيخون', 'SD Huesca': 'هويسكا', 'Burgos': 'بورغوس', 'Córdoba': 'قرطبة', 'Albacete': 'ألباسيتي', 'Castellón': 'كاستيون', 'Mirandés': 'ميرانديس', 'FC Andorra': 'أندورا', 'AD Ceuta': 'سبتة',
+    'Cremonese': 'كريمونيزي', 'Spezia': 'سبيتسيا', 'Palermo': 'باليرمو', 'Sampdoria': 'سامبدوريا', 'Bari': 'باري', 'Modena': 'مودينا', 'Cesena': 'تشيزينا', 'Catanzaro': 'كاتانزارو', 'Reggiana': 'ريجيانا', 'Mantova': 'مانتوفا', 'Südtirol': 'سودتيرول', 'Carrarese': 'كاراريزي', 'Juve Stabia': 'يوفه ستابيا', 'Avellino': 'أفيلينو', 'Padova': 'بادوفا', 'Pescara': 'بيسكارا', 'Entella': 'إنتيلا', 'Salernitana': 'ساليرنيتانا',
+    'SV Darmstadt 98': 'دارمشتات', 'Darmstadt': 'دارمشتات', 'Hannover 96': 'هانوفر', 'Hertha Berlin': 'هيرتا برلين', '1. FC Kaiserslautern': 'كايزرسلاوترن', 'Karlsruher SC': 'كارلسروه', 'Fortuna Düsseldorf': 'فورتونا دوسلدورف', '1. FC Nürnberg': 'نورنبيرغ', 'VfL Bochum': 'بوخوم', 'Bochum': 'بوخوم', 'Holstein Kiel': 'هولشتاين كيل', 'Arminia Bielefeld': 'أرمينيا بيليفيلد', 'Dynamo Dresden': 'دينامو دريسدن', '1. FC Magdeburg': 'ماغديبورغ', 'Eintracht Braunschweig': 'براونشفايغ', 'SpVgg Greuther Fürth': 'غرويتر فورت',
+    'Stade de Reims': 'ريمس', 'Reims': 'ريمس', 'Montpellier': 'مونبلييه', 'Guingamp': 'غانغان', 'Bastia': 'باستيا', 'Amiens': 'أميان', 'Grenoble': 'غرونوبل', 'Laval': 'لافال', 'Pau FC': 'بو', 'Rodez': 'روديز', 'Dunkerque': 'دونكيرك', 'Red Star': 'ريد ستار', 'Annecy': 'آنسي', 'Nancy': 'نانسي', 'Clermont': 'كليرمون',
+    'Excelsior': 'إكسلسيور', 'Telstar': 'تلستار', 'ADO Den Haag': 'أدو دن هاغ', 'Willem II': 'فيليم الثاني', 'SC Cambuur': 'كامبور', 'Cambuur': 'كامبور', 'Almere City': 'ألميري سيتي', 'RKC Waalwijk': 'فالفيك', 'Heracles Almelo': 'هيراكليس', 'NAC Breda': 'بريدا',
+    'Académico de Viseu': 'أكاديميكو فيزيو', 'Alverca': 'ألفيركا', 'FC Famalicao': 'فاماليكاو', 'Estrela': 'إستريلا', 'Estrela Amadora': 'إستريلا أمادورا', 'C.D. Nacional': 'ناسيونال', 'Vitória de Guimaraes': 'فيتوريا غيماريش', 'Casa Pia': 'كازا بيا', 'Maritimo': 'ماريتيمو', 'Marítimo': 'ماريتيمو', 'Portimonense': 'بورتيمنينسي', 'Vizela': 'فيزيلا', 'Farense': 'فارينسي',
+    'Besiktas': 'بشكتاش', 'Istanbul Basaksehir': 'باشاك شهير', 'Kasimpasa': 'قاسم باشا', 'Kasımpaşa': 'قاسم باشا', 'Kocaelispor': 'قوجالي سبور', 'Caykur Rizespor': 'ريزا سبور', 'Goztepe': 'غوزتيبي', 'Göztepe': 'غوزتيبي', 'Genclerbirligi': 'غنتشلربيرليغي', 'Erzurum BB': 'أرضروم سبور', 'Eyupspor': 'أيوب سبور', 'Eyüpspor': 'أيوب سبور', 'Amed SFK': 'آمد سبور', 'Çorum FK': 'تشوروم', 'Hatayspor': 'هاتاي سبور', 'Adana Demirspor': 'أضنة دمير سبور',
+    'FC Copenhagen': 'كوبنهاغن', 'Copenhagen': 'كوبنهاغن', 'Slavia Prague': 'سلافيا براغ', 'Pafos': 'بافوس', 'Kairat': 'كايرات', 'Maccabi Tel Aviv': 'مكابي تل أبيب', 'Dynamo Kyiv': 'دينامو كييف', 'Legia Warsaw': 'ليغيا وارسو', 'Lech Poznan': 'ليخ بوزنان', 'AEK Athens': 'أيك أثينا', 'Viktoria Plzen': 'فيكتوريا بلزن', 'Malmö FF': 'مالمو', 'Brann': 'بران', 'Go Ahead': 'غو أهيد إيغلز',
 };
 function arTeam(name, shortName) {
     return AR_TEAMS[name] || AR_TEAMS[shortName] || shortName || name;
@@ -780,12 +795,87 @@ function dayCAT(iso) {
     try { return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Khartoum' }); } catch { return ''; }
 }
 function dateStrCAT(iso) {
-    try { return new Date(iso).toLocaleDateString('ar-EG', { timeZone: 'Africa/Khartoum', weekday: 'long', day: 'numeric', month: 'long' }); } catch { return ''; }
+    try { return new Date(iso).toLocaleDateString('ar-EG', { timeZone: 'Africa/Khartoum', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch { return ''; }
 }
-// سطر واحد مرتب لمباراة (بدون اسم الدوري — الدوري بيكون عنوان المجموعة).
-// جارية: 🔴 65'  ⟨LIV⟩ ليفربول 2 - 0 ⟨CHE⟩ تشيلسي | قادمة: ⏰ 21:00  ⟨ARS⟩ أرسنال × ⟨CHE⟩ تشيلسي | انتهت: ✅ ⟨MCI⟩ مان سيتي 3 - 1 ⟨NEW⟩ نيوكاسل
-// ⟨ABBR⟩ هو اختصار الفريق من ESPN — شارة نصية للفريق. والمباريات بتتفصل بزخرفة (MATCH_DIVIDER).
-const MATCH_DIVIDER = '✦ ┄┄┄┄┄┄┄┄┄ ✦';
+// ── يوم المباريات: الخرطوم دائماً ──
+// السبب المؤكد لخلل «أبطال 9 ديسمبر في مباريات اليوم» (2026-12-12):
+// مسار اليوم كان يطلب ESPN بلا dates، وESPN عندها يعيد آخر يوم لُعبت
+// فيه مباريات في تلك البطولة، لا اليوم. الإصلاح: اليوم المستهدف يُحسب
+// دائماً بتوقيت Africa/Khartoum، ونطلب dates للمستهدف والسابق في طلبين
+// منفصلين (طلب المدى dates=YYYYMMDD-YYYYMMDD يعيد 400 من ESPN، ويوم
+// ESPN أمريكي فمباريات أول الخرطوم تقع في يومه السابق)، ثم نزيل التكرار
+// بـ ev.id ونفلتر dayCAT(ev.date) === المستهدف. لا فلترة فرق أبداً:
+// صاعدو 2026-27 (بادربورن/ملقة/تروا...) فرق درجة أولى فعلاً.
+const LEAGUE_META = {
+    'eng.1': { flag: '🏴󐁧󐁢󐁥󐁮󐁧󐁿', short: 'الإنجليزي', cmd: 'انجليزي' },
+    'esp.1': { flag: '🇪🇸', short: 'الإسباني', cmd: 'اسباني' },
+    'ita.1': { flag: '🇮🇹', short: 'الإيطالي', cmd: 'ايطالي' },
+    'ger.1': { flag: '🇩🇪', short: 'الألماني', cmd: 'الماني' },
+    'fra.1': { flag: '🇫🇷', short: 'الفرنسي', cmd: 'فرنسي' },
+    'uefa.champions': { flag: '⭐', short: 'أبطال أوروبا', cmd: 'ابطال' },
+    'uefa.europa': { flag: '🟠', short: 'الدوري الأوروبي', cmd: 'اوروبي' },
+    'ned.1': { flag: '🇳🇱', short: 'الهولندي', cmd: 'هولندي' },
+    'por.1': { flag: '🇵🇹', short: 'البرتغالي', cmd: 'برتغالي' },
+    'tur.1': { flag: '🇹🇷', short: 'التركي', cmd: 'تركي' },
+};
+const leagueMeta = code => LEAGUE_META[code] || { flag: '⚽', short: code, cmd: '' };
+
+// إزاحة يوم على نص YYYY-MM-DD نفسه (ظهر UTC: لا حدود توقيت تكسره)
+function shiftDay(day, delta) {
+    const d = new Date(`${day}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+}
+function targetDayCAT(isYesterday, now = new Date()) {
+    const today = dayCAT(now.toISOString());
+    return isYesterday ? shiftDay(today, -1) : today;
+}
+const dateStrForDay = day => dateStrCAT(`${day}T12:00:00Z`);
+
+// نقية: قوائم أحداث ESPN + يوم مستهدف ← أحداث ذلك اليوم فقط في
+// الخرطوم، بلا تكرار (ev.id)، مرتبة زمنياً.
+function selectDayEvents(lists, target) {
+    const seen = new Set(), out = [];
+    for (const list of lists || []) {
+        for (const ev of list || []) {
+            if (!ev || !ev.date) continue;
+            const key = ev.id != null ? String(ev.id) : `${ev.date}|${ev.name || ''}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            if (dayCAT(ev.date) === target) out.push(ev);
+        }
+    }
+    return out.sort((a, b) => (new Date(a.date) - new Date(b.date)) || String(a.id || '').localeCompare(String(b.id || '')));
+}
+
+// حالة المباراة من ESPN: مباشر/استراحة/قادمة/انتهت/مؤجلة
+function matchState(ev) {
+    const t = (ev && ev.status && ev.status.type) || {};
+    const name = String(t.name || '').toUpperCase();
+    const detail = String(t.shortDetail || t.detail || '');
+    if (/POSTPONED|CANCELED|CANCELLED|ABANDONED/.test(name) || /postponed|cancel/i.test(detail)) return 'postponed';
+    if (/HALFTIME/.test(name) || detail === 'HT') return 'halftime';
+    if (t.state === 'in') return 'live';
+    if (t.state === 'post') return 'finished';
+    return 'upcoming';
+}
+function matchCounters(events) {
+    const c = { total: (events || []).length, live: 0, halftime: 0, upcoming: 0, finished: 0, postponed: 0 };
+    for (const ev of events || []) c[matchState(ev)]++;
+    return c;
+}
+function countersLine(c) {
+    const parts = [`⚽ ${c.total} مباراة`, `🔴 مباشر ${c.live}`];
+    if (c.halftime) parts.push(`⏸️ استراحة ${c.halftime}`);
+    parts.push(`🕐 قادمة ${c.upcoming}`, `✅ انتهت ${c.finished}`);
+    if (c.postponed) parts.push(`🟠 مؤجلة ${c.postponed}`);
+    return parts.join(' • ');
+}
+
+// سطر واحد مضغوط لمباراة، بلا فاصل بعد كل مباراة (الفواصل كانت تضاعف
+// طول الرسالة). ⟨ABBR⟩ شارة الفريق من ESPN.
+// 🔴 71' │ ⟨FUL⟩ فولهام 0 - 2 ⟨BRE⟩ برينتفورد
+// 🕐 ٠٧:٣٠ م │ ⟨MNC⟩ مانشستر سيتي × ⟨CHE⟩ تشيلسي
 function teamBadge(team) {
     const a = team?.abbreviation;
     return a ? `⟨${a}⟩ ` : '';
@@ -797,26 +887,80 @@ function fmtMatch(ev) {
     if (!home || !away) return null;
     const hn = teamBadge(home.team) + arTeam(home.team?.displayName, home.team?.shortDisplayName);
     const an = teamBadge(away.team) + arTeam(away.team?.displayName, away.team?.shortDisplayName);
-    const st = ev.status?.type?.state;
+    const score = `${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
     const clock = ev.status?.displayClock || ev.status?.type?.shortDetail || '';
-    if (st === 'in') return `🔴 ${clock}  ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
-    if (st === 'post') return `✅ ${hn} ${home.score ?? 0} - ${away.score ?? 0} ${an}`;
-    return `⏰ ${fmtTimeCAT(ev.date)}  ${hn} × ${an}`;
+    switch (matchState(ev)) {
+        case 'live': return `🔴 ${clock} │ ${score}`;
+        case 'halftime': return `⏸️ استراحة │ ${score}`;
+        case 'finished': return `✅ ${score}`;
+        case 'postponed': return `🟠 مؤجلة │ ${hn} × ${an}`;
+        default: return `🕐 ${fmtTimeCAT(ev.date)} │ ${hn} × ${an}`;
+    }
 }
+
+// نقية: مجموعات دوريات ← رسالة فاخرة مضغوطة (رأس، تاريخ، عدّادات
+// حقيقية من الأحداث كلها، علم كل دوري، حدّ قصير لكل دوري وتنبيه للمزيد)
+function renderMatches({ title, target, groups, perLeague = 5, footer = [] }) {
+    const shown = (groups || []).map(g => { const evs = (g.events || []).filter(ev => fmtMatch(ev)); return { ...g, events: evs, lines: evs.map(fmtMatch) }; })
+        .filter(g => g.lines.length);
+    const all = shown.flatMap(g => g.events);
+    const body = [`📅 ${dateStrForDay(target)} • بتوقيت الخرطوم`, countersLine(matchCounters(all))];
+    if (!shown.length) body.push('', 'ما في مباريات في اليوم ده في الدوريات دي.');
+    for (const g of shown) {
+        const meta = leagueMeta(g.code);
+        body.push('');
+        if (!g.noHeader) body.push(`${meta.flag} *${g.name || meta.short}* (${g.lines.length})`);
+        body.push(...g.lines.slice(0, perLeague));
+        const more = g.lines.length - perLeague;
+        if (more > 0) body.push(`↳ و${more} أخرى: .مباريات ${meta.cmd}`);
+    }
+    if (footer.length) body.push('', ...footer);
+    return design.box(title, body.join('\n'));
+}
+
+// نقية: ترتيب بنفس النظام — ميداليات للثلاثة الأوائل وشريط نقاط معقول
+// (نسبته لنقاط المتصدر، 8 خانات) تحت كل فريق
+function renderStandings(code, leagueName, entries, limit = 10) {
+    const meta = leagueMeta(code);
+    const rows = (entries || []).slice(0, limit).map((e, i) => {
+        const stats = {};
+        for (const s of e.stats || []) stats[s.name] = s.displayValue;
+        return { e, i, stats, points: Number(stats.points) || 0 };
+    });
+    const leader = Math.max(1, ...rows.map(r => r.points));
+    const medals = ['🥇', '🥈', '🥉'];
+    const lines = rows.map(({ e, i, stats, points }) => {
+        const name = teamBadge(e.team) + arTeam(e.team?.displayName, e.team?.shortDisplayName);
+        const wdl = (stats.wins !== undefined && stats.ties !== undefined && stats.losses !== undefined)
+            ? ` • ف${stats.wins} ت${stats.ties} خ${stats.losses}` : '';
+        return `${medals[i] || `${i + 1}.`} *${name}* — ${points} نقطة\n   ${design.bar(points, leader, 8)}${wdl} (${stats.gamesPlayed || 0} مباراة)`;
+    });
+    return design.box(`${meta.flag} ترتيب ${leagueName}`,
+        `📊 أول ${rows.length} من ${(entries || []).length} فريق\n\n${lines.join('\n')}`);
+}
+
 async function espnScoreboard(leagueCode, dates) {
     try {
-        const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard` + (dates ? `?dates=${dates}` : '');
+        const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueCode}/scoreboard?dates=${dates}`;
         const r = await axios.get(url, { ...AX, timeout: 12000 });
         return r.data || null;
     } catch { return null; }
 }
+// طلبان منفصلان دائماً: المستهدف والسابق (المدى يعيد 400). null فقط
+// لو فشل الطلبان؛ [] تعني فعلاً ما في مباريات في ذلك اليوم.
+async function espnDayEvents(leagueCode, target, fetcher = espnScoreboard) {
+    const days = [target, shiftDay(target, -1)];
+    const data = await Promise.all(days.map(d => fetcher(leagueCode, d.replace(/-/g, ''))));
+    if (data.every(d => !d)) return null;
+    return selectDayEvents(data.map(d => (d && d.events) || []), target);
+}
+
 async function handleMatches(sock, from, msg, q) {
-    // .مباريات امس (أو: .مباريات انجليزي امس) — نتائج أمس.
-    // ESPN بيقبل ?dates=YYYYMMDD للوحة نتائج يوم معين.
+    // .مباريات / .مباريات امس / .مباريات انجليزي [امس] — اليوم دائماً
+    // بتوقيت الخرطوم وبـ dates صريحة في المسارين المفرد والمجمّع.
     const qNorm = normalizeArabicName(q || '');
     const isYesterday = /(^|\s)(امس|امبارح|البارحه)(\s|$)/.test(qNorm);
-    const yDate = isYesterday ? new Date(Date.now() - 86400000) : null;
-    const ymd = yDate ? dayCAT(yDate.toISOString()).replace(/-/g, '') : null;
+    const target = targetDayCAT(isYesterday);
     const leagueQ = (q || '').trim().replace(/(^|\s)(امس|أمس|امبارح|البارحة|البارحه)(\s|$)/g, ' ').trim();
     if (leagueQ) {
         const lg = findLeague(leagueQ);
@@ -824,60 +968,33 @@ async function handleMatches(sock, from, msg, q) {
             await sendText(sock, from, '❌ الدوري ده مش في القائمة.\nالدوريات: انجليزي، اسباني، ايطالي، الماني، فرنسي، ابطال، هولندي، برتغالي، تركي، اوروبي\n*مثال:* .مباريات انجليزي', msg);
             return;
         }
-        const data = await espnScoreboard(lg[0], ymd);
-        if (!data || !(data.events || []).length) { await sendText(sock, from, isYesterday ? '❌ ما لقيت مباريات للدوري ده أمس' : '❌ ما لقيت مباريات للدوري ده هسه، جرب تاني بعد شوية', msg); return; }
-        const order = { in: 0, pre: 1, post: 2 };
-        const evs = (data.events || []).slice().sort((a, b) => ((order[a.status?.type?.state] ?? 1) - (order[b.status?.type?.state] ?? 1)) || (new Date(a.date) - new Date(b.date)));
-        const lines = [];
-        for (const ev of evs.slice(0, 10)) {
-            const s = fmtMatch(ev);
-            if (s) lines.push(s);
+        const events = await espnDayEvents(lg[0], target);
+        if (!events) { await sendText(sock, from, '❌ ما قدرت أجيب المباريات هسه، جرب تاني بعد شوية', msg); return; }
+        if (!events.length) {
+            await sendText(sock, from, `❌ ما في مباريات ${isYesterday ? 'أمس' : 'اليوم'} في ${lg[1]} (${dateStrForDay(target)}).\nكل المباريات: .مباريات${isYesterday ? ' امس' : ''}`, msg);
+            return;
         }
-        const d = isYesterday ? dateStrCAT(yDate.toISOString()) : dateStrCAT(evs[0]?.date || new Date().toISOString());
-        await sendText(sock, from, `⚽ *${lg[1]} — ${isYesterday ? 'أمس، ' : ''}${d}*\n\n${lines.join(`\n${MATCH_DIVIDER}\n`)}`, msg);
+        await sendText(sock, from, renderMatches({
+            title: `${leagueMeta(lg[0]).flag} ${lg[1]}${isYesterday ? ' — أمس' : ''}`,
+            target, perLeague: 12,
+            groups: [{ code: lg[0], noHeader: true, events }],
+            footer: [`✦ الترتيب: .ترتيب_الدوري ${leagueMeta(lg[0]).cmd} • كل الدوريات: .مباريات${isYesterday ? ' امس' : ''}`],
+        }), msg);
         return;
     }
-    // مباريات اليوم من الدوريات الكبيرة — مرتبة: جارية ← قادمة ← انتهت،
-    // وكل قسم جواه الدوريات. (قبل كده المنتهية كانت بتتخلط مع القادمة في قسم "اليوم".)
-    const codes = [['eng.1', 'الإنجليزي'], ['esp.1', 'الإسباني'], ['ita.1', 'الإيطالي'], ['ger.1', 'الألماني'], ['fra.1', 'الفرنسي'], ['uefa.champions', 'الأبطال'], ['ned.1', 'الهولندي']];
-    const results = await Promise.allSettled(codes.map(([c]) => espnScoreboard(c, ymd)));
-    const sections = { live: new Map(), upcoming: new Map(), finished: new Map() };
-    const pushTo = (map, lgName, s) => { if (!map.has(lgName)) map.set(lgName, []); map.get(lgName).push(s); };
-    results.forEach((r, i) => {
-        if (r.status !== 'fulfilled' || !r.value) return;
-        const lgName = codes[i][1];
-        const evs = (r.value.events || []).slice().sort((a, b) => new Date(a.date) - new Date(b.date));
-        for (const ev of evs) {
-            const st = ev.status?.type?.state;
-            const s = fmtMatch(ev);
-            if (!s) continue;
-            if (st === 'in') pushTo(sections.live, lgName, s);
-            else if (st === 'pre') pushTo(sections.upcoming, lgName, s);
-            else if (st === 'post') pushTo(sections.finished, lgName, s);
-        }
-    });
-    const renderSection = (title, map, limit) => {
-        if (!map.size) return '';
-        const parts = [];
-        let n = 0;
-        for (const [lgName, lines] of map) {
-            if (n >= limit) break;
-            const chunk = [];
-            for (const s of lines) { if (n >= limit) break; chunk.push(s); n++; }
-            if (chunk.length) parts.push(`*${lgName}*\n` + chunk.join(`\n${MATCH_DIVIDER}\n`));
-        }
-        if (!parts.length) return '';
-        return `\n${title}\n` + parts.join(`\n${MATCH_DIVIDER}\n`) + '\n';
-    };
-    let out = isYesterday
-        ? `⚽ *نتائج أمس — ${dateStrCAT(yDate.toISOString())}*`
-        : `⚽ *مباريات اليوم — ${dateStrCAT(new Date().toISOString())}*`;
-    out += renderSection('\n🔴 *جارية الآن*', sections.live, 10);
-    out += renderSection('\n⏭️ *القادمة*', sections.upcoming, 8);
-    out += renderSection('\n✅ *انتهت*', sections.finished, 6);
-    if (!sections.live.size && !sections.upcoming.size && !sections.finished.size) out += isYesterday ? '\nما في مباريات أمس في الدوريات الكبيرة.' : '\nما في مباريات اليوم في الدوريات الكبيرة.';
-    out += `\n\nلدوري معين: .مباريات انجليزي\n${isYesterday ? 'ولليوم: .مباريات' : 'ولأمس: .مباريات امس'}\nللترتيب: .ترتيب_الدوري انجليزي`;
-    await sendText(sock, from, out, msg);
+    // المجمّع: الدوريات الكبيرة، زمنياً داخل كل دوري، 5 لكل دوري كحد أقصى
+    const codes = ['eng.1', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.champions', 'ned.1'];
+    const results = await Promise.all(codes.map(c => espnDayEvents(c, target)));
+    if (results.every(r => !r)) { await sendText(sock, from, '❌ ما قدرت أجيب المباريات هسه، جرب تاني بعد شوية', msg); return; }
+    await sendText(sock, from, renderMatches({
+        title: isYesterday ? '⚽ نتائج أمس' : '⚽ مباريات اليوم',
+        target, perLeague: 5,
+        groups: codes.map((code, i) => ({ code, events: results[i] || [] })),
+        footer: [
+            `✦ لدوري معين: .مباريات انجليزي • ${isYesterday ? 'لليوم: .مباريات' : 'لأمس: .مباريات امس'}`,
+            '✦ الترتيب: .ترتيب_الدوري انجليزي',
+        ],
+    }), msg);
 }
 async function handleStandings(sock, from, msg, q) {
     const lg = findLeague((q || '').trim());
@@ -890,15 +1007,7 @@ async function handleStandings(sock, from, msg, q) {
         const ch = (r.data && r.data.children) || [];
         const entries = (ch[0] && ch[0].standings && ch[0].standings.entries) || [];
         if (!entries.length) throw new Error('empty');
-        const lines = entries.slice(0, 10).map((e, i) => {
-            const stats = {};
-            for (const s of e.stats || []) stats[s.name] = s.displayValue;
-            const name = teamBadge(e.team) + arTeam(e.team?.displayName, e.team?.shortDisplayName);
-            const wdl = (stats.wins !== undefined && stats.ties !== undefined && stats.losses !== undefined)
-                ? ` • ف${stats.wins} ت${stats.ties} خ${stats.losses}` : '';
-            return `${i + 1}. ${name} — ${stats.points || 0} نقطة${wdl} (${stats.gamesPlayed || 0} مباراة)`;
-        });
-        await sendText(sock, from, `🏆 *ترتيب ${lg[1]}*\n\n${lines.join('\n')}`, msg);
+        await sendText(sock, from, renderStandings(lg[0], lg[1], entries), msg);
     } catch {
         await sendText(sock, from, '❌ ما قدرت أجيب الترتيب هسه، جرب تاني بعد شوية', msg);
     }
@@ -987,7 +1096,7 @@ async function handleSongLyrics(sock, from, msg, q) {
     const title = `🎵 *كلمات: ${track || query}${artist ? ` — ${artist}` : ''}*\n(ترجمة عربية)\n\n`;
     let body = ar.trim();
     if (body.length > 3800) body = body.slice(0, 3800).trim() + '\n… (الكلمات طويلة — دي أولها)';
-    await sendText(sock, from, title + body, msg);
+    await sendText(sock, from, title + body, msg, { raw: true });   // كلمات أغنية (قد تطول): بلا إطار
 }
 
 // ── بحث جوجل (.جوجل <نص>، .بحث، .google) ──
@@ -1335,7 +1444,7 @@ async function handleSurahList(sock, from, msg, query) {
         ? `\nاكتب .سور ${page + 1} لعرض الباقي (${page} من ${totalPages})`
         : `\n(${page} من ${totalPages}) — آخر صفحة`;
     text += `\n\n${CONFIG.POWERED_BY}`;
-    await sendText(sock, from, text, msg);
+    await sendText(sock, from, text, msg, { raw: true });   // ديني: بلا إطار
 }
 
 async function handleAyat(sock, from, msg, query) {
@@ -1604,7 +1713,7 @@ async function handleStoriesList(sock, from, msg) {
         text += PROPHET_STORIES.slice(i, i + 4).map((s, j) => `${i + j + 1}. ${s.name}`).join(' • ') + '\n';
     }
     text += `اكتب .قصة واسم النبي — *مثال:* .قصة يوسف\n\n${CONFIG.POWERED_BY}`;
-    await sendText(sock, from, text, msg);
+    await sendText(sock, from, text, msg, { raw: true });   // ديني: بلا إطار
 }
 
 async function handleSeerahList(sock, from, msg) {
@@ -1613,14 +1722,14 @@ async function handleSeerahList(sock, from, msg) {
         text += SEERAH_STORIES.slice(i, i + 3).map((s, j) => `${i + j + 1}. ${s.name}`).join(' • ') + '\n';
     }
     text += `اكتب .سيرة واسم الحدث — *مثال:* .سيرة بدر\n\n${CONFIG.POWERED_BY}`;
-    await sendText(sock, from, text, msg);
+    await sendText(sock, from, text, msg, { raw: true });   // ديني: بلا إطار
 }
 
 async function sendSeerahStory(sock, from, msg, s) {
     let text = `📜 *${s.name}*\n📌 *من السيرة النبوية ﷺ* — ليست نصاً قرآنياً\n\n${s.body}`;
     if (s.quran) text += `\n\n🔗 *ارتباطها بالقرآن:* ${s.quran}`;
     text += `\n\n${CONFIG.POWERED_BY}`;
-    await sendText(sock, from, text, msg);
+    await sendText(sock, from, text, msg, { raw: true });   // ديني: بلا إطار
 }
 
 async function handleStory(sock, from, msg, query) {
@@ -1632,7 +1741,7 @@ async function handleStory(sock, from, msg, query) {
     }
     const p = findStoryEntry(PROPHET_STORIES, raw);
     if (p) {
-        await sendText(sock, from, `📖 *قصة ${p.name} عليه السلام*\n\n${p.body}\n\n📖 *مصادر القصة في القرآن:* ${p.src}\n\n${CONFIG.POWERED_BY}`, msg);
+        await sendText(sock, from, `📖 *قصة ${p.name} عليه السلام*\n\n${p.body}\n\n📖 *مصادر القصة في القرآن:* ${p.src}\n\n${CONFIG.POWERED_BY}`, msg, { raw: true });
         return;
     }
     const s = findStoryEntry(SEERAH_STORIES, raw);
@@ -1664,12 +1773,12 @@ async function handleHadith(sock, from, msg, q) {
         const hadiths = r.data?.data?.hadiths;
         if (!hadiths?.length) throw new Error('no data');
         const h = hadiths[Math.floor(Math.random() * hadiths.length)];
-        await sendText(sock, from, `📜 *حديث نبوي — صحيح ${bookAr}*\n\n${h.arab}\n\n${CONFIG.POWERED_BY}`, msg);
+        await sendText(sock, from, `📜 *حديث نبوي — صحيح ${bookAr}*\n\n${h.arab}\n\n${CONFIG.POWERED_BY}`, msg, { raw: true });
     } catch {
         // احتياطي محلي لما النت أو الـ API يفشل: أحاديث قصيرة صحيحة جاهزة في الكود
         const local = ramadan.HADITHS[Math.floor(Math.random() * ramadan.HADITHS.length)];
         if (local) {
-            await sendText(sock, from, `📜 *حديث نبوي*\n\n${local.text}\n(${local.source})\n\n${CONFIG.POWERED_BY}`, msg);
+            await sendText(sock, from, `📜 *حديث نبوي*\n\n${local.text}\n(${local.source})\n\n${CONFIG.POWERED_BY}`, msg, { raw: true });
         } else {
             await sendText(sock, from, '📜 فشل جلب الحديث. حاول مرة أخرى.', msg);
         }
@@ -1724,7 +1833,7 @@ async function handleAdhkar(sock, from, msg, q) {
     }
     const set = ADHKAR[key];
     const lines = set.items.map((t, i) => `${i + 1}. ${t}`).join('\n\n');
-    await sendText(sock, from, `${set.title}\n\n${lines}\n\n${CONFIG.POWERED_BY}`, msg);
+    await sendText(sock, from, `${set.title}\n\n${lines}\n\n${CONFIG.POWERED_BY}`, msg, { raw: true });
 }
 
 async function handleDua(sock, from, msg) {
@@ -1733,7 +1842,7 @@ async function handleDua(sock, from, msg) {
         'اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَافِيَةَ',
         'رَبِّ اشْرَحْ لِي صَدْرِي'
     ];
-    await sendText(sock, from, `🤲 *دعاء*\n\n${duas[Math.floor(Math.random() * duas.length)]}\n\n${CONFIG.POWERED_BY}`, msg);
+    await sendText(sock, from, `🤲 *دعاء*\n\n${duas[Math.floor(Math.random() * duas.length)]}\n\n${CONFIG.POWERED_BY}`, msg, { raw: true });
 }
 
 // ── AWAIS TOOLS ───────────────────────────────────
@@ -1910,7 +2019,7 @@ async function callGemini(apiKey, userText, opts) {
         contents: (() => { const c = aiMemory.buildContents(opts.history || [], userText); if (opts.inlineData && c.length) c[c.length-1].parts.push({ inlineData: opts.inlineData }); return c; })(),
         generationConfig: {
             temperature: opts.temperature != null ? opts.temperature : 0.7,
-            maxOutputTokens: 2048 // thinking models ke tokens bhi isi mein ginay jaate hain
+            maxOutputTokens: opts.maxOutputTokens || 2048 // thinking models ke tokens bhi isi mein ginay jaate hain
         }
     };
 
@@ -2764,7 +2873,7 @@ async function advanceQuizRound(sock, from, msg) {
     const q = game.questions[game.idx];
     const optsText = q.options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
     const label = game.label || '🎌 *أسئلة أنمي*';
-    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية — محاولة واحدة لكل شخص`, msg);
+    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية — محاولة واحدة لكل شخص`, msg, { raw: game.kind === 'islamic' });
     game.advancing = false;
     // التايمر بيبدأ هسي بعد الإرسال، ما بياكله تأخير الأمر أو جلب الأسئلة
     game.questionOpen = true;
@@ -3123,6 +3232,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         const q = game.questions[game.idx];
         if (!q) return false;
         if (!claimQuizAttempt(game, from, msg, sender)) return false; // جاوب قبل كده في السؤال ده: تجاهل كامل
+        maxRecord(sessionChatId, sender, 'quiz');
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         let ok = false;
         if (guess.length === 1 && letterMap[guess] !== undefined) ok = letterMap[guess] === q.correctIdx;
@@ -3144,6 +3254,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
     }
     if (game.type === 'quiz' && !isQuizQuestionOpen(game)) return false;
     if (game.type === 'quiz' && !claimQuizAttempt(game, from, msg, sender)) return false; // محاولة واحدة لكل شخص
+    if (game.type === 'quiz') maxRecord(sessionChatId, sender, 'quiz');
     let correct = false;
     if (game.type === 'guess' || game.type === 'anime') {
         correct = fuzzyMatch(guess, game.accepted);
@@ -3453,6 +3564,8 @@ async function lunaSchedulerTick(sessions, opts) {
         let dirty = false, revived = 0;
         // أدمن مؤقت مستحق (منه المنتهي بالليل: الفحص ده ما بيشتغل إلا صاحي ومتصل)
         if (await tempAdmin.tickStore(sock, id, store, { now, isNight: opts.isNight })) dirty = true;
+        // كتم ماكس المجدول المستحق (الليل رجع فوق؛ المستحق بالليل بيتنفذ صاحي)
+        await runMaxDueJobs(sock, id, now, groups);
         // 1) فتح قفلها هي المنتهي، حتى لو الذاتي مقفول هسه أو بعد إعادة اتصال
         for (const [jid, g] of Object.entries(store.groups || {})) {
             if (!g.autoLockUntil || g.autoLockUntil > now) continue;
@@ -3553,6 +3666,525 @@ function startLunaScheduler(getSessions, opts) {
     return { tick, startedAt };
 }
 
+
+// ══ Itachi Max: ربط lib/max.js + وسائط + تلجرام + تعريب ══
+// الوحدات نقية/مختبرة وحدها؛ هنا بس ترجمة أوامر واتساب ليها، ببوابات
+// مالك/مشرف/خاص صريحة. الحظر هنا حظر من البوت (ما حظر واتساب)، وتعطيل
+// الأمر لغير المالك، والموثوق (sudo) بيقدر كتم مجدول وردود محفوظة بس —
+// ما بيحظر ولا بيغير بادئة ولا خصوصية ولا بيتجاوز التعطيل.
+const maxBot = createMax({
+    dirFor: (id) => path.join(CONFIG.SESSIONS_DIR, String(id)),
+    ownerIds: [String(CONFIG.OWNER_NUMBER || '').replace(/\D/g, '') + '@s.whatsapp.net'],
+    protectedCommands: ['تفعيل', 'ايقاف', 'إيقاف', 'botstart', 'botstop', 'بادئة', 'بادئه', 'تفعيل_امر', 'تفعيل_أمر', 'تعطيل_امر', 'تعطيل_أمر', 'حظر_بوت', 'فك_حظر', 'القائمة', 'menu', 'help', 'مساعدة'],
+});
+const MAX_DEPS = { media: maxMedia, telegram: telegramDl, arabize: gameArabize, download: null, httpGet: null, gemini: null };
+let maxArabizeBusy = false, maxMediaBusy = false;
+const maxSeenMsgs = new Map(); // session -> [msgId] لمنع عدّ بعثة الرسائل مرتين
+function maxRecordMessage(sessionChatId, sender, msgId) {
+    try {
+        if (msgId) {
+            const k = String(sessionChatId);
+            const seen = maxSeenMsgs.get(k) || [];
+            if (seen.includes(String(msgId))) return;
+            seen.push(String(msgId)); if (seen.length > 500) seen.splice(0, seen.length - 500);
+            maxSeenMsgs.set(k, seen);
+        }
+        // ما بنكتب max.json مع كل رسالة: بنجمع ونفرّغ كل 30 ثانية أو عند البعثات
+        const k = String(sessionChatId) + '|' + sender;
+        maxMsgPending.set(k, (maxMsgPending.get(k) || 0) + 1);
+    } catch {}
+}
+const maxMsgPending = new Map();
+function maxFlushMessages() {
+    for (const [k, n] of maxMsgPending) {
+        maxMsgPending.delete(k);
+        const i = k.indexOf('|');
+        try { maxBot.recordAction(k.slice(0, i), k.slice(i + 1), 'message', n); } catch {}
+    }
+}
+{ const t = setInterval(maxFlushMessages, 30000); if (t.unref) t.unref(); }
+const maxRecord = (s, u, a) => { try { maxBot.recordAction(s, u, a); } catch {} };
+
+// هدف أمر: منشن، أو صاحب المقتبس، أو رقم مكتوب (سوداني 0… أو دولي)
+function maxTarget(msg, q) {
+    const ctx = getContextInfo(msg) || {};
+    if (ctx.mentionedJid && ctx.mentionedJid[0]) return { jid: lunaStore.normId(ctx.mentionedJid[0]), rest: String(q || '').replace(/@\S+/g, '').trim() };
+    const m = String(q || '').match(/(?:^|\s)(\+?\d[\d\s-]{6,17}\d)(?=$|\s)/);
+    if (m) {
+        let d = m[1].replace(/\D/g, '');
+        if (/^0\d{9}$/.test(d)) d = '249' + d.slice(1);
+        if (/^\d{7,15}$/.test(d)) return { jid: d + '@s.whatsapp.net', rest: String(q).replace(m[1], '').trim() };
+    }
+    if (ctx.participant) return { jid: lunaStore.normId(ctx.participant), rest: String(q || '').trim() };
+    return { jid: null, rest: String(q || '').trim() };
+}
+
+// وسائط الرسالة نفسها (تعليق على صورة/ملف) أو المقتبسة، أي نوع
+async function maxGetMedia(sock, from, msg) {
+    if (MAX_DEPS.download) return MAX_DEPS.download(sock, from, msg);
+    const TYPES = ['imageMessage', 'videoMessage', 'audioMessage', 'stickerMessage', 'documentMessage'];
+    const kindOf = t => t.replace('Message', '');
+    const own = TYPES.find(t => msg.message && msg.message[t]);
+    const ctx = getContextInfo(msg) || {};
+    const quotedRaw = ctx.quotedMessage;
+    const quoted = quotedRaw && (quotedRaw.viewOnceMessage?.message || quotedRaw.viewOnceMessageV2?.message || quotedRaw);
+    const qType = quoted && TYPES.find(t => quoted[t]);
+    const dl = { logger: require('pino')({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage };
+    const grab = async (m, type, node) => ({
+        buffer: await require('@whiskeysockets/baileys').downloadMediaMessage(m, 'buffer', {}, dl).catch(() => null),
+        kind: kindOf(type), type, fileName: node.fileName || null, mimetype: node.mimetype || null,
+    });
+    if (own) return grab(msg, own, msg.message[own]);
+    if (qType) return grab({ message: quoted, key: { remoteJid: from, id: ctx.stanzaId || msg.key.id, participant: ctx.participant } }, qType, quoted[qType]);
+    return { buffer: null, kind: null };
+}
+
+async function maxSendMediaError(sock, from, msg, e) {
+    const text = e && e.code === 'MEDIA_FONT_UNAVAILABLE'
+        ? '❌ ما في خط عربي مثبت على الاستضافة، فملصق النص ما بيطلع صح — ما حأرسل ملصقاً مكسوراً.'
+        : '❌ ' + ((e && e.message) || 'فشلت معالجة الوسائط');
+    await sendText(sock, from, text, msg);
+}
+// معالجة وسائط واحدة في العملية (استضافة صغيرة: ffmpeg متوازي بيخنقها)
+async function maxWithMedia(sock, from, msg, fn) {
+    if (maxMediaBusy) { await sendText(sock, from, '⏳ في وسائط بتتعالج هسه، حاول بعد شوية.', msg); return true; }
+    maxMediaBusy = true;
+    try { await fn(); } catch (e) { await maxSendMediaError(sock, from, msg, e); }
+    finally { maxMediaBusy = false; }
+    return true;
+}
+
+async function handleMaxFileToTxt(sock, from, msg) {
+    return maxWithMedia(sock, from, msg, async () => {
+        const m = await maxGetMedia(sock, from, msg);
+        if (!m.buffer || m.kind !== 'document') { await sendText(sock, from, '❌ ردّ على ملف نصي بالأمر .ملف_إلى_نص', msg); return; }
+        const r = await MAX_DEPS.media.textFileToText(m.buffer, { filename: m.fileName || undefined, mimeType: m.mimetype || undefined });
+        const body = r.text.length > 3500 ? r.text.slice(0, 3500) + '\n\n…(اتقص، الملف أطول من رسالة)' : r.text;
+        await sendText(sock, from, body || '(ملف فارغ)', msg, { raw: true });
+    });
+}
+async function handleMaxImg2Pdf(sock, from, msg) {
+    return maxWithMedia(sock, from, msg, async () => {
+        const m = await maxGetMedia(sock, from, msg);
+        if (!m.buffer || !['image', 'sticker'].includes(m.kind)) { await sendText(sock, from, '❌ ردّ على صورة بالأمر .صورة_إلى_pdf', msg); return; }
+        const pdf = await MAX_DEPS.media.imageToPdf(m.buffer);
+        await sock.sendMessage(from, { document: pdf, mimetype: 'application/pdf', fileName: 'itachi-image.pdf', caption: '✅ PDF جاهز' }, { quoted: msg });
+    });
+}
+
+// مترجم التعريب: Gemini الموجود، دفعة JSON صارمة، توكنات الحماية حرفياً
+function maxArabizeTranslator() {
+    const apiKey = CONFIG.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
+    if (!apiKey) return null;
+    return async (strings) => {
+        const call = MAX_DEPS.gemini || callGemini;
+        const raw = await call(apiKey, JSON.stringify(strings), {
+            temperature: 0.1, maxOutputTokens: 8192,
+            systemText: 'Translate each string in the JSON array to clear Modern Standard Arabic for a video game. Return ONLY a JSON array of strings, same length and order, no markdown, no explanation. Tokens like [[AW_TOKEN_0]] are placeholders: keep every token literally unchanged, exactly once, in a sensible position. Do not add or remove tokens.',
+        });
+        const clean = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+        const out = JSON.parse(clean);
+        if (!Array.isArray(out) || out.length !== strings.length || out.some(x => typeof x !== 'string')) throw new Error('bad translate shape');
+        return out;
+    };
+}
+
+// كتم مجدول مستحق: يستهلكه مجدول لونا (بيحترم الليل والاتصال أصلاً)؛
+// مجموعة اتقفل فيها البوت بعد الجدولة ما بتتلمس.
+async function runMaxDueJobs(sock, sessionChatId, now, activeGroups) {
+    let jobs = [];
+    try { jobs = maxBot.dueJobs(sessionChatId, now); } catch { return []; }
+    const done = [];
+    for (const j of jobs) {
+        if (!String(j.chatId).endsWith('@g.us') || (Array.isArray(activeGroups) && !activeGroups.includes(j.chatId))) continue;
+        try {
+            await sock.groupSettingUpdate(j.chatId, j.type === 'mute' ? 'announcement' : 'not_announcement');
+            await sock.sendMessage(j.chatId, { text: j.type === 'mute' ? '🔇 اتكتمت المجموعة زي ما اتجدول.' : '🔓 اتفك كتم المجموعة المجدول.' });
+            done.push(j);
+        } catch (e) { console.log('[MAX] scheduled ' + j.type + ' fail: ' + (e && e.message)); }
+    }
+    return done;
+}
+
+const MAX_ALIASES = {
+    'بادئه': 'بادئة', 'تعطيل_أمر': 'تعطيل_امر', 'تفعيل_أمر': 'تفعيل_امر', 'الأوامر_المعطلة': 'الاوامر_المعطلة',
+    'تشخيص_البيئه': 'تشخيص_البيئة', 'إكس_أو': 'اكس_او', 'اكس_أو': 'اكس_او', 'إلغاء_اكس': 'الغاء_اكس',
+    'إلغاء_مشنقة': 'الغاء_مشنقة', 'إلغاء_مجدول': 'الغاء_مجدول', 'أطعم': 'اطعم', 'إضافة_عضو': 'اضافة_عضو',
+    'تأثير_صوره': 'تأثير_صورة', 'معلومات_الوسائط': 'معلومات_وسائط', 'مكافاه_البعثات': 'مكافأة_البعثات',
+    'ار_بي_جي': 'rpg', 'طقس_ثلاثة': 'طقس_3', 'الصلاه_التاليه': 'الصلاة_التالية', 'صلاة_تالية': 'الصلاة_التالية',
+    'تحميل_تلجرام': 'تلجرام', 'تيليجرام': 'تلجرام', 'تعريب_لعبه': 'تعريب_لعبة', 'ملصق_نص_متحرك': 'ملصق_نص',
+};
+
+async function handleMaxCommand(c) {
+    const { sock, from, msg, sessionChatId: S, sender, isOwner, isGroup, botAdmin, meta, q } = c;
+    const cmd = MAX_ALIASES[c.rawCommand] || c.rawCommand;
+    const say = (t, o) => sendText(sock, from, t, msg, o);
+    const isDM = /@(s\.whatsapp\.net|lid)$/.test(from);
+    const admin = c.isAdmin || isOwner;
+    const sudo = !!c.isSudoUser;
+    const ownerOnly = async () => { if (isOwner) return false; await say('🔒 الأمر ده للمالك بس.'); return true; };
+    const dmOnly = async () => { if (isDM) return false; await say('🔒 ده في الخاص بس، ما في المجموعة.'); return true; };
+    const groupAdmin = async () => {
+        if (!isGroup) { await say('❌ ده للمجموعات بس.'); return true; }
+        if (!admin) { await say('🔒 للمشرفين أو المالك بس.'); return true; }
+        if (!botAdmin) { await say('❌ البوت ما مشرف هنا، فما بيقدر ينفذها.'); return true; }
+        return false;
+    };
+    const result = async (r, okText) => { await say(r && r.ok && okText ? okText : ((r && r.text) || '❌ ما تم.')); return true; };
+
+    // ── إدارة البوت (مالك) ──
+    if (cmd === 'حظر_بوت' || cmd === 'فك_حظر' || cmd === 'موثوق' || cmd === 'حذف_موثوق') {
+        if (await ownerOnly()) return true;
+        const t = maxTarget(msg, q);
+        if (!t.jid) { await say('❌ منشن الزول، أو رد على رسالتو، أو اكتب رقمو.'); return true; }
+        const botIds = [sock.user && sock.user.id, sock.user && sock.user.lid].filter(Boolean).map(x => lunaStore.normId(x));
+        if (botIds.includes(t.jid)) { await say('❌ ما بحظر نفسي ولا بوثّقها.'); return true; }
+        if (cmd === 'حظر_بوت') return result(maxBot.banUser(S, t.jid, { isOwner: true, by: sender, reason: t.rest || undefined }), '🚫 اتحظر من استخدام البوت (حظر بوت، ما حظر واتساب).');
+        if (cmd === 'فك_حظر') return result(maxBot.unbanUser(S, t.jid, { isOwner: true }), '✅ اتفك حظرو من البوت.');
+        if (cmd === 'موثوق') return result(maxBot.addSudo(S, t.jid, { isOwner: true, by: sender }), '🛡️ بقى موثوق: كتم مجدول وردود محفوظة بس.');
+        return result(maxBot.removeSudo(S, t.jid, { isOwner: true }), '✅ اتشال من الموثوقين.');
+    }
+    if (cmd === 'المحظورين' || cmd === 'الموثوقين' || cmd === 'الاوامر_المعطلة' || cmd === 'تشخيص_البيئة') {
+        if (await ownerOnly() || await dmOnly()) return true;
+        const r = cmd === 'المحظورين' ? maxBot.listBanned(S) : cmd === 'الموثوقين' ? maxBot.listSudo(S)
+            : cmd === 'الاوامر_المعطلة' ? maxBot.listDisabled(S) : maxBot.diagnostics();
+        await say(design.box(cmd === 'تشخيص_البيئة' ? '🧪 متغيرات البيئة (وجود بس)' : '🛡️ ' + cmd, r.text), { raw: true });
+        return true;
+    }
+    if (cmd === 'تعطيل_امر' || cmd === 'تفعيل_امر') {
+        if (await ownerOnly()) return true;
+        const name = String(q || '').trim().replace(/^[.!#]+/, '');
+        if (!name) { await say('❌ مثال: .تعطيل_امر نكتة'); return true; }
+        return result(cmd === 'تعطيل_امر' ? maxBot.disableCommand(S, name, { isOwner: true, by: sender }) : maxBot.enableCommand(S, name, { isOwner: true }));
+    }
+    if (cmd === 'بادئة') {
+        if (await ownerOnly()) return true;
+        const p = String(q || '').trim();
+        if (!p) { await say(`بادئة الجلسة: ${maxBot.getPrefix(S, CONFIG.PREFIX || '.')}\nالنقطة . بتفضل شغالة دائماً احتياطياً.\nتغيير: .بادئة ! — رجوع: .بادئة افتراضية`); return true; }
+        const r = maxBot.setPrefix(S, /^(افتراضية|افتراضي|reset)$/.test(p) ? '' : p, { isOwner: true });
+        await say(r.ok ? r.text + '\nالنقطة . بتفضل شغالة احتياطياً، فما بتقفل نفسك برة.' : r.text);
+        return true;
+    }
+
+    // ── غياب وردود محفوظة وكتم مجدول ──
+    if (cmd === 'غياب') return result(maxBot.setAfk(S, sender, q || undefined));
+    if (cmd === 'رجعت') return result(maxBot.clearAfk(S, sender));
+    if (cmd === 'رد_محفوظ' || cmd === 'حذف_رد') {
+        if (!isOwner && !sudo) { await say('🔒 الردود المحفوظة للمالك أو موثوق.'); return true; }
+        if (cmd === 'حذف_رد') return result(maxBot.removeKeyword(S, from, q, { isOwner: true }));
+        const [kw, ...rest] = String(q || '').split('|');
+        if (!kw.trim() || !rest.join('|').trim()) { await say('❌ مثال: .رد_محفوظ سلام | وعليكم السلام'); return true; }
+        return result(maxBot.setKeyword(S, from, kw.trim(), rest.join('|').trim(), { isOwner: true, by: sender }));
+    }
+    if (cmd === 'الردود_المحفوظة') return result(maxBot.listKeywords(S, from));
+    if (cmd === 'كتم_مجدول') {
+        if (!isGroup) { await say('❌ الكتم المجدول للمجموعات بس.'); return true; }
+        if (!admin && !sudo) { await say('🔒 للمشرفين أو المالك أو موثوق.'); return true; }
+        const [after, dur] = String(q || '').split('|').map(x => x.trim());
+        const afterMs = maxBot.parseDelayMs(after);
+        const durMs = dur ? maxBot.parseDelayMs(dur) : null;
+        if (!afterMs || (dur && !durMs)) { await say('❌ مثال: .كتم_مجدول 10 دقائق | 30 دقيقة\n(بدون مدة = كتم لحدي ما تفكوه)'); return true; }
+        return result(maxBot.scheduleMute(S, from, Date.now() + afterMs, { isOwner, isAdmin: admin || sudo, by: sender, durationMs: durMs || undefined }));
+    }
+    if (cmd === 'المجدول') return result(maxBot.listJobs(S, from));
+    if (cmd === 'الغاء_مجدول') return result(maxBot.cancelJob(S, String(q || '').trim(), { isOwner: isOwner || sudo, by: sender }));
+
+    // ── شخصي (خاص بس: ملاحظات وميزانية ما بتتعرض في مجموعة) ──
+    if (['ملاحظة', 'ملاحظاتي', 'حذف_ملاحظة', 'مهمة', 'مهامي', 'تمت', 'حذف_مهمة', 'دخل', 'صرف', 'ميزانيتي'].includes(cmd)) {
+        if (await dmOnly()) return true;
+        if (cmd === 'ملاحظة') return result(maxBot.addNote(S, sender, q));
+        if (cmd === 'ملاحظاتي') return result(maxBot.listNotes(S, sender));
+        if (cmd === 'حذف_ملاحظة') return result(maxBot.deleteNote(S, sender, q.trim()));
+        if (cmd === 'مهمة') return result(maxBot.addTask(S, sender, q));
+        if (cmd === 'مهامي') return result(maxBot.listTasks(S, sender));
+        if (cmd === 'تمت') return result(maxBot.doneTask(S, sender, q.trim()));
+        if (cmd === 'حذف_مهمة') return result(maxBot.deleteTask(S, sender, q.trim()));
+        if (cmd === 'ميزانيتي') return result(maxBot.budgetSummary(S, sender));
+        const m = String(q || '').trim().match(/^([\d.,]+)\s*(.*)$/);
+        if (!m) { await say('❌ مثال: .دخل 5000 راتب — .صرف 300 أكل'); return true; }
+        return result(maxBot.budgetAdd(S, sender, cmd === 'دخل' ? 'income' : 'expense', Number(m[1].replace(/,/g, '')), m[2] || undefined));
+    }
+
+    // ── ألعاب ماكس وبعثات وحيوان وRPG ──
+    if (cmd === 'اكس_او') {
+        const t = /^(بوت|bot)?$/.test(String(q || '').trim()) ? { jid: null } : maxTarget(msg, q);
+        const r = maxBot.startTicTacToe(S, from, t.jid ? { playerX: sender, playerO: t.jid } : { playerX: sender, vsBot: true });
+        if (r.ok) maxRecord(S, sender, 'game');
+        await say(r.text + (r.ok ? '\nالحركة: .حركة 5' : '')); return true;
+    }
+    if (cmd === 'حركة') return result(maxBot.moveTicTacToe(S, from, sender, Number(String(q).trim())));
+    if (cmd === 'الغاء_اكس') return result(maxBot.cancelTicTacToe(S, from, { isOwner, by: sender, userId: sender }));
+    if (cmd === 'مشنقة') {
+        const r = maxBot.startHangman(S, from, {});
+        if (r.ok) maxRecord(S, sender, 'game');
+        await say(r.text + (r.ok ? '\nالتخمين: .حرف س' : '')); return true;
+    }
+    if (cmd === 'حرف') return result(maxBot.guessHangman(S, from, sender, q));
+    if (cmd === 'الغاء_مشنقة') {
+        if (isGroup && !admin && !sudo) { await say('🔒 إلغاء لعبة المجموعة للمشرفين أو المالك.'); return true; }
+        return result(maxBot.cancelHangman(S, from, { isOwner, by: sender, userId: sender }));
+    }
+    if (cmd === 'بعثات') { maxFlushMessages(); const r = maxBot.missionsStatus(S, sender); await say(r.text + '\nالمكافأة: .مكافأة_البعثات'); return true; }
+    if (cmd === 'مكافأة_البعثات') { maxFlushMessages();
+        const r = maxBot.claimReadyMissions(S, sender);
+        if (r.total > 0) { const e = getPlayerEntry(S, sender); e.points = (e.points || 0) + r.total; saveGamePoints(S); await say(`${r.text}\nرصيد البنك: ${e.points} نقطة`); }
+        else await say(r.text);
+        return true;
+    }
+    if (cmd === 'تبني') {
+        const parts = String(q || '').trim().split(/\s+/).filter(Boolean);
+        if (!parts.length) { await say('❌ مثال: .تبني لولو قطة'); return true; }
+        return result(maxBot.adoptPet(S, sender, parts[0], parts.slice(1).join(' ') || undefined));
+    }
+    if (cmd === 'حيواني') return result(maxBot.petStatus(S, sender));
+    if (cmd === 'اطعم' || cmd === 'لعب_حيوان') {
+        const r = cmd === 'اطعم' ? maxBot.feedPet(S, sender) : maxBot.playPet(S, sender);
+        if (r.ok) maxRecord(S, sender, 'pet');
+        return result(r);
+    }
+    if (cmd === 'rpg') {
+        const sub = String(q || '').trim();
+        const acts = { 'استكشف': () => maxBot.rpgExplore(S, sender), 'قاتل': () => maxBot.rpgFight(S, sender), 'اجمع': () => maxBot.rpgGather(S, sender), 'تعالج': () => maxBot.rpgHeal(S, sender) };
+        if (!sub) { const r = maxBot.rpgProfile(S, sender); await say(r.text + '\n.rpg استكشف / قاتل / اجمع / تعالج'); return true; }
+        if (!acts[sub]) { await say('❌ .rpg استكشف / قاتل / اجمع / تعالج'); return true; }
+        const r = acts[sub]();
+        if (r.ok && sub !== 'تعالج') maxRecord(S, sender, 'rpg');
+        return result(r);
+    }
+
+    // ── أدوات نص وحساب ──
+    if (cmd === 'وحدات') return result(maxBot.convertUnitsText(q));
+    if (cmd === 'عمر') return result(maxBot.age(String(q).trim()));
+    if (cmd === 'فرق_تاريخ') { const p = String(q).trim().split(/\s+/); return result(maxBot.dateDiff(p[0], p[1])); }
+    if (cmd === 'نسبة') {
+        const m = String(q).trim().match(/^([\d.]+)\s*([%٪])?\s*(?:من|\/)\s*([\d.]+)$/);
+        if (!m) { await say('❌ مثال: .نسبة 25 من 200 — أو .نسبة 10٪ من 200'); return true; }
+        return result(m[2] ? maxBot.percentValue(Number(m[1]), Number(m[3])) : maxBot.percentOf(Number(m[1]), Number(m[3])));
+    }
+    if (cmd === 'تغير_نسبة') { const p = String(q).trim().split(/\s+/).map(Number); return result(maxBot.percentChange(p[0], p[1])); }
+    if (['عد_كلمات', 'روابط_النص', 'حذف_مكرر'].includes(cmd)) {
+        const input = String(q || '').trim() || getQuotedText(msg);
+        if (!input) { await say('❌ اكتب النص بعد الأمر أو رد على رسالة.'); return true; }
+        const r = cmd === 'عد_كلمات' ? maxBot.countWords(input) : cmd === 'روابط_النص' ? maxBot.extractLinks(input) : maxBot.removeDuplicates(input);
+        await say(r.text, { raw: true }); return true;
+    }
+
+    // ── وسائط حقيقية ──
+    if (['ملصق_لصورة', 'لقطة_فيديو', 'استخراج_صوت', 'معلومات_وسائط', 'تأثير_صورة', 'تأثير_صوت', 'ملصق_نص'].includes(cmd)) {
+        return maxWithMedia(sock, from, msg, async () => {
+            if (cmd === 'ملصق_نص') {
+                if (!String(q || '').trim()) { await say('❌ مثال: .ملصق_نص ايتاشي'); return; }
+                await sock.sendMessage(from, { sticker: await MAX_DEPS.media.animatedTextSticker(q.trim()) }, { quoted: msg });
+                return;
+            }
+            const m = await maxGetMedia(sock, from, msg);
+            if (!m.buffer) { await say('❌ رد على الوسائط بالأمر، أو ابعتها والأمر في تعليقها.'); return; }
+            if (cmd === 'ملصق_لصورة') {
+                if (m.kind !== 'sticker') { await say('❌ رد على ملصق بالأمر .ملصق_لصورة'); return; }
+                await sock.sendMessage(from, { image: await MAX_DEPS.media.stickerToPng(m.buffer), mimetype: 'image/png', caption: '✅ صورة الملصق' }, { quoted: msg });
+            } else if (cmd === 'لقطة_فيديو') {
+                const at = Number(String(q || '').trim());
+                await sock.sendMessage(from, { image: await MAX_DEPS.media.videoFrame(m.buffer, Number.isFinite(at) && String(q).trim() ? { atSec: at } : {}), mimetype: 'image/jpeg', caption: '✅ لقطة من الفيديو' }, { quoted: msg });
+            } else if (cmd === 'استخراج_صوت') {
+                await sock.sendMessage(from, { audio: await MAX_DEPS.media.extractMp3(m.buffer), mimetype: 'audio/mpeg', fileName: 'itachi-audio.mp3', ptt: false }, { quoted: msg });
+            } else if (cmd === 'معلومات_وسائط') {
+                const i = await MAX_DEPS.media.mediaInfo(m.buffer);
+                const lines = [`النوع: ${i.format || m.kind || '؟'}`, `الحجم: ${(i.bytes / 1024).toFixed(1)} كيلوبايت`];
+                if (i.durationSec) lines.push(`المدة: ${Math.round(i.durationSec)} ثانية`);
+                if (i.video) lines.push(`صورة/فيديو: ${i.video.codec || ''} ${i.video.width || '؟'}×${i.video.height || '؟'}${i.video.fps ? ` — ${i.video.fps} إطار/ث` : ''}`);
+                if (i.audio) lines.push(`صوت: ${i.audio.codec || ''}${i.audio.sampleRate ? ` — ${i.audio.sampleRate}Hz` : ''}`);
+                if (i.animated) lines.push(`متحرك: ${i.frames} إطار`);
+                await say(design.box('ℹ️ معلومات الوسائط', lines.join('\n')), { raw: true });
+            } else if (cmd === 'تأثير_صورة') {
+                const effects = { 'رمادي': 'gray', 'أبيض_وأسود': 'gray', 'ضبابي': 'blur', 'تمويه': 'blur', 'عكس': 'invert', 'سلبي': 'invert', 'بني': 'sepia', 'سيبيا': 'sepia' };
+                const eff = effects[String(q || '').trim()] || String(q || '').trim().toLowerCase();
+                if (!['gray', 'blur', 'invert', 'sepia'].includes(eff)) { await say('❌ التأثيرات: رمادي، ضبابي، عكس، بني\nمثال: .تأثير_صورة رمادي (بالرد على صورة)'); return; }
+                await sock.sendMessage(from, { image: await MAX_DEPS.media.imageEffect(m.buffer, eff), mimetype: 'image/png', caption: '✅ ' + String(q).trim() }, { quoted: msg });
+            } else {
+                const p = String(q || '').trim().split(/\s+/);
+                const map = { 'سرعة': 'speed', 'باس': 'bass', 'عكس': 'reverse' };
+                const eff = map[p[0]] || String(p[0] || '').toLowerCase();
+                if (!['speed', 'bass', 'reverse'].includes(eff)) { await say('❌ التأثيرات: سرعة 1.5، باس، عكس\nمثال: .تأثير_صوت سرعة 1.5 (بالرد على صوت)'); return; }
+                const n = Number(p[1]);
+                const opts = eff === 'speed' && Number.isFinite(n) ? { factor: n } : eff === 'bass' && Number.isFinite(n) ? { gainDb: n } : {};
+                await sock.sendMessage(from, { audio: await MAX_DEPS.media.audioEffect(m.buffer, eff, opts), mimetype: 'audio/mpeg', fileName: 'itachi-effect.mp3', ptt: false }, { quoted: msg });
+            }
+        });
+    }
+
+    // ── إدارة ناقصة عملية ──
+    if (cmd === 'اضافة_عضو') {
+        if (await groupAdmin()) return true;
+        const t = maxTarget(msg, q);
+        if (!t.jid || !t.jid.endsWith('@s.whatsapp.net')) { await say('❌ اكتب رقم العضو: .اضافة_عضو 0123456789'); return true; }
+        if ((meta?.participants || []).some(p => lunaStore.normId(p.id) === t.jid)) { await say('ℹ️ الزول ده في المجموعة أصلاً.'); return true; }
+        let status = '';
+        try { const r = await sock.groupParticipantsUpdate(from, [t.jid], 'add'); status = String((Array.isArray(r) ? r[0]?.status : r?.status) || ''); }
+        catch (e) { status = String(e?.output?.statusCode || e?.status || ''); }
+        await say(status === '200' ? '✅ اتضاف للمجموعة.'
+            : status === '403' ? '❌ واتساب رفض: خصوصية الزول ما بتسمح بإضافتو — ابعت ليهو رابط المجموعة.'
+            : status === '408' || status === '409' ? '❌ واتساب ما قبل الإضافة هسه (يمكن في المجموعة أو طلب قديم).'
+            : `❌ الإضافة ما تمت${status ? ` (نتيجة واتساب ${status})` : ''} — جرب رابط المجموعة.`);
+        return true;
+    }
+    if (cmd === 'صورة_المجموعة' || cmd === 'صورة_البوت') {
+        if (cmd === 'صورة_المجموعة' ? await groupAdmin() : await ownerOnly()) return true;
+        const m = await maxGetMedia(sock, from, msg);
+        if (!m.buffer || m.kind !== 'image') { await say('❌ رد على صورة بالأمر.'); return true; }
+        try {
+            await sock.updateProfilePicture(cmd === 'صورة_المجموعة' ? from : lunaStore.normId(sock.user.id), m.buffer);
+            await say(cmd === 'صورة_المجموعة' ? '✅ اتغيرت صورة المجموعة.' : '✅ اتغيرت صورة البوت.');
+        } catch { await say('❌ واتساب رفض تغيير الصورة.'); }
+        return true;
+    }
+    if (cmd === 'مختفية') {
+        if (await groupAdmin()) return true;
+        const map = { 'ايقاف': 0, 'إيقاف': 0, 'وقف': 0, 'يوم': 86400, 'اسبوع': 604800, 'أسبوع': 604800, '90': 7776000, '90_يوم': 7776000 };
+        const v = map[String(q || '').trim()];
+        if (v == null) { await say('❌ .مختفية يوم / اسبوع / 90 / ايقاف'); return true; }
+        try { await sock.groupToggleEphemeral(from, v); await say(v ? '✅ الرسائل المختفية شغالة: ' + String(q).trim() : '✅ اتقفلت الرسائل المختفية.'); }
+        catch { await say('❌ واتساب رفض تغيير الرسائل المختفية.'); }
+        return true;
+    }
+    if (cmd === 'حظر_جهة' || cmd === 'فك_حظر_جهة') {
+        if (await ownerOnly()) return true;
+        const t = maxTarget(msg, q);
+        if (!t.jid || !t.jid.endsWith('@s.whatsapp.net')) { await say('❌ اكتب رقم جهة الاتصال.'); return true; }
+        if (t.jid === lunaStore.normId(sock.user?.id || '')) { await say('❌ ما بحظر رقم البوت.'); return true; }
+        try { await sock.updateBlockStatus(t.jid, cmd === 'حظر_جهة' ? 'block' : 'unblock'); await say(cmd === 'حظر_جهة' ? '✅ اتحظرت جهة الاتصال في واتساب البوت.' : '✅ اتفك حظر جهة الاتصال.'); }
+        catch { await say('❌ واتساب رفض تغيير الحظر.'); }
+        return true;
+    }
+    if (cmd === 'خصوصية') {
+        if (await ownerOnly() || await dmOnly()) return true;
+        const kinds = {
+            'اخر_ظهور': ['updateLastSeenPrivacy', ['all', 'contacts', 'none']],
+            'الصورة': ['updateProfilePicturePrivacy', ['all', 'contacts', 'none']],
+            'الحالة': ['updateStatusPrivacy', ['all', 'contacts', 'none']],
+            'المجموعات': ['updateGroupsAddPrivacy', ['all', 'contacts']],
+            'القراءة': ['updateReadReceiptsPrivacy', ['all', 'none']],
+            'الاتصال': ['updateOnlinePrivacy', ['all', 'match_last_seen']],
+        };
+        const values = { 'الكل': 'all', 'جهاتي': 'contacts', 'لا_احد': 'none', 'لا_أحد': 'none', 'زي_الظهور': 'match_last_seen' };
+        const p = String(q || '').trim().split(/\s+/);
+        const k = kinds[p[0]], v = values[p[1]];
+        if (!k || !v || !k[1].includes(v)) {
+            await say('🔒 .خصوصية اخر_ظهور الكل/جهاتي/لا_احد\nنفسها: الصورة، الحالة\n.خصوصية المجموعات الكل/جهاتي\n.خصوصية القراءة الكل/لا_احد\n.خصوصية الاتصال الكل/زي_الظهور');
+            return true;
+        }
+        try { await sock[k[0]](v); await say(`✅ خصوصية ${p[0]}: ${p[1]}`); }
+        catch { await say('❌ واتساب رفض تغيير الخصوصية.'); }
+        return true;
+    }
+
+    // ── تلجرام عام بس + تعريب ──
+    if (cmd === 'تلجرام') {
+        const url = String(q || '').trim().split(/\s+/)[0];
+        if (!url) { await say('❌ مثال: .تلجرام https://t.me/اسم_القناة/123\nالمنشورات العامة بس.'); return true; }
+        try {
+            const r = await MAX_DEPS.telegram.fetchTelegramPost(url, { axios });
+            const cap = String(r.caption || '').slice(0, 900);
+            if (r.kind === 'text') await say(cap || 'ℹ️ منشور نصي فاضي.', { raw: true });
+            else if (r.kind === 'image') await sock.sendMessage(from, { image: r.buffer, mimetype: r.mimetype, caption: cap }, { quoted: msg });
+            else if (r.kind === 'video') await sock.sendMessage(from, { video: r.buffer, mimetype: r.mimetype, fileName: r.fileName, caption: cap }, { quoted: msg });
+            else if (r.kind === 'audio') await sock.sendMessage(from, { audio: r.buffer, mimetype: r.mimetype, fileName: r.fileName, ptt: false }, { quoted: msg });
+            else await sock.sendMessage(from, { document: r.buffer, mimetype: r.mimetype, fileName: r.fileName, caption: cap }, { quoted: msg });
+        } catch (e) { await say((e && e.message) || '❌ فشل تحميل تلجرام.'); }
+        return true;
+    }
+    if (cmd === 'تعريب_لعبة' || cmd === 'تعريب') {
+        if (maxArabizeBusy) { await say('⏳ في تعريب شغال هسه (واحد في المرة)، حاول بعد شوية.'); return true; }
+        const translate = maxArabizeTranslator();
+        if (!translate) { await say('❌ مفتاح Gemini ما مضبوط في الاستضافة، فالتعريب ما بيشتغل.'); return true; }
+        maxArabizeBusy = true;
+        try {
+            if (cmd === 'تعريب') {
+                const input = String(q || '').trim() || getQuotedText(msg);
+                if (!input) { await say('❌ مثال: .تعريب Start Game'); return true; }
+                if (input.length > 4000) { await say('❌ النص طويل — للملفات: رد على الملف بـ .تعريب_لعبة'); return true; }
+                const r = await MAX_DEPS.arabize.arabizeText({ text: input, translate });
+                await say(r.ok ? r.text : r.error, { raw: true });
+                return true;
+            }
+            const m = await maxGetMedia(sock, from, msg);
+            if (!m.buffer || m.kind !== 'document') { await say('❌ رد على ملف لغة واحد (txt/json/csv/xml/ini/po/properties) بـ .تعريب_لعبة\nما في ZIP ولا APK.'); return true; }
+            await say('⏳ بعرّب الملف…');
+            const r = await MAX_DEPS.arabize.arabizeFile({ fileName: m.fileName || 'strings.txt', buffer: m.buffer, translate });
+            if (!r.ok) { await say('❌ ' + r.error); return true; }
+            const rep = r.report || {};
+            await sock.sendMessage(from, {
+                document: r.buffer, mimetype: 'text/plain; charset=utf-8', fileName: r.outputFileName,
+                caption: `✅ اتعرّب: ${rep.translatedStrings || 0} سلسلة${rep.partial ? `\n⚠️ جزئي: ${rep.fallbackStrings || 0} فضلت أصلية (توكن/طول/مزود) — راجعها` : ''}\nالمعرّفات والتوكنات زي ما هي.`,
+            }, { quoted: msg });
+        } catch (e) { await say('❌ فشل التعريب: ' + String((e && e.message) || e).slice(0, 150)); }
+        finally { maxArabizeBusy = false; }
+        return true;
+    }
+
+    // ── طقس 3 أيام وصلاة تالية ──
+    if (cmd === 'طقس_3') {
+        const get = MAX_DEPS.httpGet || axios.get;
+        const city = String(q || 'الخرطوم').trim() || 'الخرطوم';
+        try {
+            const KNOWN = { 'الخرطوم': [15.60, 32.53], 'بورتسودان': [19.62, 37.22], 'بور سودان': [19.62, 37.22], 'كسلا': [15.45, 36.40], 'ود مدني': [14.40, 33.52], 'الأبيض': [13.18, 30.22], 'نيالا': [12.05, 24.88], 'عطبرة': [17.70, 33.98] };
+            let lat, lon, name = city;
+            if (KNOWN[city]) [lat, lon] = KNOWN[city];
+            else {
+                const g = await get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=ar&format=json`, { ...AX, timeout: 10000 });
+                const pick = g.data?.results?.[0]; if (!pick) throw new Error('no city');
+                lat = pick.latitude; lon = pick.longitude; name = pick.name || city;
+            }
+            const r = await get(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto`, { ...AX, timeout: 10000 });
+            const d = r.data?.daily; if (!d?.time?.length) throw new Error('no weather');
+            const DESC = { 0: 'صافي ☀️', 1: 'صافي غالباً 🌤️', 2: 'غائم جزئياً ⛅', 3: 'غائم ☁️', 45: 'ضباب 🌫️', 51: 'رذاذ 🌦️', 61: 'مطر خفيف 🌧️', 63: 'مطر 🌧️', 65: 'مطر غزير 🌧️', 80: 'زخات 🌦️', 95: 'عاصفة ⛈️' };
+            const rows = d.time.slice(0, 3).map((t, i) => `${t}: ${DESC[d.weather_code[i]] || '—'} — ${d.temperature_2m_min[i]}° إلى ${d.temperature_2m_max[i]}°م${d.precipitation_probability_max?.[i] != null ? ` — مطر ${d.precipitation_probability_max[i]}%` : ''}`);
+            await say(design.box(`🌤️ طقس 3 أيام — ${name}`, rows.join('\n')), { raw: true });
+        } catch { await say('❌ ما لقيت المدينة دي أو فشل الطقس — مثال: .طقس_3 الخرطوم'); }
+        return true;
+    }
+    if (cmd === 'الصلاة_التالية') {
+        const get = MAX_DEPS.httpGet || axios.get;
+        const parts = String(q || '').trim().split(/\s+/).filter(Boolean);
+        let city = 'الخرطوم', country = 'السودان';
+        if (parts.length) {
+            const last = parts[parts.length - 1];
+            if (parts.length > 1 && ramadan.COUNTRY_EN[last]) { country = last; city = parts.slice(0, -1).join(' '); }
+            else { city = parts.join(' '); country = ramadan.CITY_COUNTRY[city] || 'السودان'; }
+        }
+        try {
+            const rc = ramadan.resolveCityCountry(city, country);
+            const fetchDay = async (dateStr) => {
+                const u = `https://api.aladhan.com/v1/timingsByCity${dateStr ? '/' + dateStr : ''}?city=${encodeURIComponent(rc.cityEn)}&country=${encodeURIComponent(rc.countryEn)}&method=5`;
+                const res = await get(u, { timeout: 20000 });
+                return res.data?.data;
+            };
+            const d = await fetchDay(null);
+            if (!d?.timings) throw new Error('fail');
+            const tz = d.meta?.timezone || 'Africa/Khartoum';
+            const nowParts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false, day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date());
+            const P = Object.fromEntries(nowParts.map(x => [x.type, x.value]));
+            const nowMin = (Number(P.hour) % 24) * 60 + Number(P.minute);
+            const NAMES = [['Fajr', 'الفجر'], ['Dhuhr', 'الظهر'], ['Asr', 'العصر'], ['Maghrib', 'المغرب'], ['Isha', 'العشاء']];
+            const mins = t => { const m = String(t).match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+            let next = NAMES.map(([k, ar]) => ({ ar, t: String(d.timings[k]).slice(0, 5), m: mins(d.timings[k]) })).find(x => x.m != null && x.m > nowMin);
+            let wait, when = 'اليوم';
+            if (next) wait = next.m - nowMin;
+            else {
+                const tom = new Date(Date.UTC(Number(P.year), Number(P.month) - 1, Number(P.day) + 1));
+                const ds = `${String(tom.getUTCDate()).padStart(2, '0')}-${String(tom.getUTCMonth() + 1).padStart(2, '0')}-${tom.getUTCFullYear()}`;
+                const d2 = await fetchDay(ds).catch(() => null);
+                const fajr = d2?.timings?.Fajr || d.timings.Fajr;
+                next = { ar: 'الفجر', t: String(fajr).slice(0, 5), m: mins(fajr) };
+                wait = (1440 - nowMin) + next.m; when = 'غداً';
+            }
+            await say(design.box(`🕌 الصلاة التالية — ${city}`, `${next.ar} ${when} الساعة ${next.t} (${tz})\nباقي: ${Math.floor(wait / 60)} ساعة و${wait % 60} دقيقة`), { raw: true });
+        } catch { await say('❌ تعذّر جلب مواقيت الصلاة.'); }
+        return true;
+    }
+    return false;
+}
+
+
 // الغلاف الخارجي: بيضمن إن "يكتب..." تتطفي (paused) بعد ما الرد يتبعت،
 // مهما كان طريق الخروج من المعالج (أمر، ذكاء، لعبة، خطأ...).
 async function handleCommands(sock, msg, sessionChatId) {
@@ -3586,6 +4218,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         || msg.message?.extendedTextMessage?.text
         || msg.message?.imageMessage?.caption
         || msg.message?.videoMessage?.caption
+        || msg.message?.documentMessage?.caption
         || '';
     const cmd = text.trim();
     const cmdL = cmd.toLowerCase();
@@ -3604,7 +4237,9 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     let isOwner = isFromMe || isOwnerJid(sender) || isOwnerJid(msg.key.participant) || isOwnerJid(msg.key.participantAlt);
     // A message is a command ONLY if it starts with the prefix (default "."). Before, the first character was cut
     // off blindly, so normal chat like "Hai" ran the AI command ("ai") and "Evening" ran the view-once unlock.
-    const PREFIX = CONFIG.PREFIX || '.';
+    // بادئة الجلسة (ماكس) + النقطة دائماً احتياطياً عشان المالك ما يقفل نفسو
+    const maxPrefixes = [...new Set([maxBot.getPrefix(sessionChatId, CONFIG.PREFIX || '.'), CONFIG.PREFIX || '.', '.'])].sort((a, b) => b.length - a.length);
+    const PREFIX = maxPrefixes.find(x => cmd.startsWith(x) && cmd.length > x.length) || (CONFIG.PREFIX || '.');
     const hasPrefix = cmd.startsWith(PREFIX) && cmd.length > PREFIX.length;
     const args = hasPrefix ? cmd.slice(PREFIX.length).trim().split(/\s+/) : [''];
     let command = (args[0] || '').toLowerCase();
@@ -3621,6 +4256,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar','فعاليات':'activities','فعالية':'activities','لونا':'lunapanel','لوحة_لونا':'lunapanel','لوحه_لونا':'lunapanel'
     };
+    const rawCommand = command;
     command = ARABIC_COMMANDS[command] || command;
     let q = args.slice(1).join(' ').trim();
     // ".أداة سرقة نقاط" بالمسافات (أو _ وهمزات) أمر عديل زي .اسرق
@@ -3695,6 +4331,16 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         return true;
     }
     if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
+    // بوابة ماكس: حظر بوت/أمر معطَّل (بالاسم المكتوب أو الموحّد)، المالك بيمر دائماً
+    const maxAccessRaw = maxBot.checkAccess(sessionChatId, { userId: sender, command: hasPrefix ? rawCommand : null, isOwner });
+    const maxAccessNorm = maxBot.checkAccess(sessionChatId, { userId: sender, command: hasPrefix ? command : null, isOwner });
+    const maxBanned = !maxAccessRaw.allowed && maxAccessRaw.reason === 'banned';
+    const maxDisabled = hasPrefix && ((!maxAccessRaw.allowed && maxAccessRaw.reason === 'disabled') || (!maxAccessNorm.allowed && maxAccessNorm.reason === 'disabled'));
+    const isSudoUser = !isOwner && maxBot.isSudo(sessionChatId, sender);
+    if (!maxBanned && !isFromMe && msg.message && !human.isStaleWhatsAppMessage(msg.messageTimestamp)
+        && Object.keys(msg.message).some(k => !['protocolMessage','reactionMessage','senderKeyDistributionMessage'].includes(k))) {
+        maxRecordMessage(sessionChatId, sender, msg.key.id); // بعثة الرسائل: مجموعة مفعلة أو خاص، بلا تكرار
+    }
 
     // ── عدّ التفاعل: رسايل الناس الحقيقية في المجموعات المفعلة بس ──
     // (نص أو وسائط؛ ما رسايل البوت ولا تفاعلات/بروتوكول ولا القديمة،
@@ -3732,6 +4378,11 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // بتشتغل بالنهار من غير تأخير: الطرد حماية، ما رد محادثة. بالليل واتساب مفصول أصلاً.
     async function runAutoSafety() {
         if (!(isGroup && botAdmin && !isAdmin && !isFromMe)) return false;
+        // منشن مفرط (>10) من غير مشرف: حذف بس، بلا طرد ولا رد يزود الزحمة
+        if (((getContextInfo(msg) || {}).mentionedJid || []).length > 10) {
+            try { await sock.sendMessage(from, { delete: msg.key }); } catch {}
+            return true;
+        }
         if (settings.antigali && hasGali(text)) {
             // احذف رسالة الشتيمة للكل أولاً بمفتاحها زي ما وصلت (فيهو المشارك/LID)؛
             // لو الحذف فشل، التحذير والطرد بيكملوا عادي.
@@ -3818,7 +4469,16 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const lunaContra = (global.__lunaContra && global.__lunaContra.get(msg.key.id)) || null;
     if (global.__lunaContra) global.__lunaContra.delete(msg.key.id);
     const groupLinksPhrase = (!hasPrefix && isOwner && text) ? groupLinks.parseGroupLinksPhrase(cmd) : null;
-    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger || !!lunaAction || !!lunaTempReq || !!lunaGameReq || !!lunaMetaReq || !!lunaEvidenceReq || !!lunaContra || !!lunaFactReq || !!lunaSearchReq || !!lunaImageEvidence || lunaHintReq
+    // ماكس بدون بادئة: رد محفوظ أو تنبيه غائب، بس لما ما في لعبة/ذكاء/لونا
+    // شغالة على الرسالة دي (ما بنزاحم أي نظام موجود)
+    const maxPlainFree = !hasPrefix && !isFromMe && !!text && !maxBanned && !forwardedChannel && !menuNumberReply
+        && !itachiParsed && !groupLinksPhrase && !lunaControl && !lunaQuotedTrigger && !lunaAction && !lunaTempReq
+        && !lunaGameReq && !lunaMetaReq && !lunaEvidenceReq && !lunaContra && !lunaFactReq && !lunaSearchReq
+        && !activeGames.has(from) && !aiOn;
+    const maxKeyword = maxPlainFree ? maxBot.matchKeyword(sessionChatId, from, cmd) : null;
+    const maxAfkJid = maxPlainFree && !maxKeyword
+        ? ((quotedInfo?.mentionedJid || []).map(x => lunaStore.normId(x)).find(x => x !== lunaStore.normId(sender) && maxBot.getAfk(sessionChatId, x)) || null) : null;
+    const replyTrigger = !!maxKeyword || !!maxAfkJid || hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger || !!lunaAction || !!lunaTempReq || !!lunaGameReq || !!lunaMetaReq || !!lunaEvidenceReq || !!lunaContra || !!lunaFactReq || !!lunaSearchReq || !!lunaImageEvidence || lunaHintReq
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
     // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
@@ -3834,6 +4494,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         }
         return true;
     }
+    if (maxBanned) return true; // محظور من البوت: حماية المجموعة فوق اشتغلت، والباقي سكوت
     // إجابات المسابقات بخيارات سريعة: بتتفحص قبل التأخير البشري 5–12 ثانية
     // (وحتى جرعة التسريع)، عشان قفل المحاولة الواحدة يتسجل طوالي، و❌
     // على الخطأ توصل بعد 3 أو 4 ثواني بس، والـ20 ثانية تكون
@@ -3858,6 +4519,11 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
         await react(sock, msg, emoji);
     }
+
+    if (maxDisabled) { await sendText(sock, from, '⛔ الأمر ده معطَّل حالياً من المالك.', msg); return true; }
+    if (maxKeyword) { await sendText(sock, from, maxKeyword.reply, msg, { raw: true }); return true; }
+    if (maxAfkJid) { const n = maxBot.afkNotice(sessionChatId, maxAfkJid); if (n) { await sendText(sock, from, n.text, msg); return true; } }
+    if (hasPrefix && await handleMaxCommand({ sock, from, msg, sessionChatId, sender, isOwner, isAdmin, isSudoUser, isGroup, botAdmin, meta, allJids, command, rawCommand, q, settings })) return true;
 
     if (lunaControl) {
         await sock.sendMessage(from, { text: lunaControl === 'stop' ? 'تمام، توقفت في هذه المحادثة.' : 'تمام، عدت للعمل في هذه المحادثة.' }, { quoted: msg });
@@ -4093,24 +4759,20 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
 الحالة: ${st.globalOn ? 'شغالة ✅' : 'موقوفة ⛔'} • ذاتي: ${st.autoOn ? 'شغال ✅' : 'مقفول ⛔'}
 فعاليات: ${onOff(ls.activitiesOn)} • حذف الكعب: ${onOff(ls.badSpeechOn)}
 .لونا 2 للأوامر • .لونا 4 للشخصيات`,
-            `╔══ ✦ 🌙 *لوحة لونا 2/4* ✦ ══╗
-.لونا ايقاف / تشغيل
+            design.box('🌙 لوحة لونا 2/4', `.لونا ايقاف / تشغيل
 .لونا ذاتي ايقاف / تشغيل
 .لونا فعاليات ايقاف / تشغيل
 .لونا حذف الكعب ايقاف / تشغيل
 .لونا اقتباس ايقاف / تشغيل
 .لونا ايموجي ايقاف / تشغيل
-.لونا 3 للباقي
-╚════════════════════╝`,
-            `╔══ ✦ 🌙 *لوحة لونا 3/4* ✦ ══╗
-.لونا طول قصير / متوسط / طويل
+.لونا 3 للباقي`),
+            design.box('🌙 لوحة لونا 3/4', `.لونا طول قصير / متوسط / طويل
 .لونا كآبة 0-2
 .لونا صرامة 0-2
 .لونا قفل 10
 .لونا تعليق القروب نادر / عادي / ايقاف
 .لونا تشغيل المحادثات
-.لونا مسح الذاكرة
-╚════════════════════╝`,
+.لونا مسح الذاكرة`),
             lunaPlus.personaList(ls.persona),
         ];
         const panelBody = (done ? done + '\n\n' : '') + pages[page - 1];
@@ -4140,7 +4802,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             description: `${cmds.length} أمر`,
         }));
         const numbered = MENU_SECTIONS.map(([title], i) => `${i + 1}. ${title.replace(/_/g, ' ')}`).join('\n');
-        const menuBody = `╔═══ ✦ 👑 *قائمة بوت إيتاشي* 👑 ✦ ═══╗\n${numbered}\n╚═══ ✦ اختر من زر الأقسام أو رد بالرقم ✦ ═══╝\n.القائمة <اسم القسم>`;
+        const menuBody = design.box('👑 قائمة بوت إيتاشي 👑', numbered + '\n\nاختر من زر الأقسام أو رد بالرقم') + '\n.القائمة <اسم القسم>';
         let listSent = false;
         try {
             await sendSectionsList(sock, from, {
@@ -4213,7 +4875,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         return true;
     }
     if (command === 'time') {
-        const now = new Date().toLocaleString('ar', { timeZone: 'Asia/Karachi' });
+        const now = new Date().toLocaleString('ar', { timeZone: 'Africa/Khartoum' });
         await sendText(sock, from, `🕐 *الوقت:* ${now}`, msg);
         return true;
     }
@@ -4300,13 +4962,13 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     }
     if (command === 'base64') {
         if (!q) { await sendText(sock, from, '❌ أدخل نصاً', msg); return true; }
-        await sendText(sock, from, `\`\`\`${Buffer.from(q).toString('base64')}\`\`\``, msg);
+        await sendText(sock, from, `\`\`\`${Buffer.from(q).toString('base64')}\`\`\``, msg, { raw: true, footer: false });
         return true;
     }
     if (command === 'decode64') {
         if (!q) { await sendText(sock, from, '❌ أدخل نصاً بترميز base64', msg); return true; }
         try {
-            await sendText(sock, from, Buffer.from(q, 'base64').toString('utf8'), msg);
+            await sendText(sock, from, Buffer.from(q, 'base64').toString('utf8'), msg, { raw: true, footer: false });
         } catch { await sendText(sock, from, '❌ ترميز base64 غير صالح', msg); }
         return true;
     }
@@ -4323,7 +4985,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     if (command === 'adhkar') { await handleAdhkar(sock, from, msg, q); return true; }
     if (command === 'dua') { await handleDua(sock, from, msg); return true; }
     if (command === 'tasbeeh') {
-        await sendText(sock, from, '📿 *تسبيح*\nسبحان الله 33\nالحمد لله 33\nالله أكبر 34\n\nالمجموع 100', msg);
+        await sendText(sock, from, '📿 *تسبيح*\nسبحان الله 33\nالحمد لله 33\nالله أكبر 34\n\nالمجموع 100', msg, { raw: true });
         return true;
     }
     // Shortcut popular surahs
@@ -4591,7 +5253,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
 
     // ── NEW GENERAL ──
     if (command === 'date') {
-        const d = new Date().toLocaleDateString('ar', { timeZone: 'Asia/Karachi', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        const d = new Date().toLocaleDateString('ar', { timeZone: 'Africa/Khartoum', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
         await sendText(sock, from, `📅 *التاريخ:* ${d}`, msg); return true;
     }
     if (command === 'owner') {
@@ -4711,10 +5373,11 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         await sendText(sock, from, `🆔 \`${crypto.randomUUID()}\``, msg); return true;
     }
     if (command === 'password' || command === 'pass') {
-        const len = parseInt(q) || 12;
+        const len = Math.max(4, Math.min(parseInt(q) || 12, 32));
         const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%';
+        const crypto = require('crypto');   // عشوائية حقيقية، لا Math.random لكلمة مرور
         let pass = '';
-        for (let i = 0; i < Math.min(len, 32); i++) pass += chars[Math.floor(Math.random() * chars.length)];
+        for (let i = 0; i < len; i++) pass += chars[crypto.randomInt(chars.length)];
         await sendText(sock, from, `🔑 *كلمة المرور:* \`${pass}\``, msg); return true;
     }
     if (command === 'qr') {
@@ -5222,6 +5885,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             await sendText(sock, from, '🛑 تم إيقاف اللعبة', msg);
             return true;
         }
+        const maxHadGame = activeGames.has(from);
         if (command === 'guess') await startGuessGame(sock, from, msg, q === '2' ? 'eyes' : (q === '3' || q === 'صعب') ? 'hard' : 'full');
         else if (command === 'animeguess') await startAnimeGuessGame(sock, from, msg);
         else if (command === 'quiz') await startQuizGame(sock, from, msg);
@@ -5229,6 +5893,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         else if (command === 'quizround') await startQuizRoundGame(sock, from, msg);
         else if (command === 'islamicquiz') await startIslamicQuizGame(sock, from, msg);
         else await startNumberGame(sock, from, msg);
+        if (!maxHadGame && activeGames.has(from)) maxRecord(sessionChatId, sender, 'game');
         return true;
     }
     // بحث عن أنمي — .انمي ناروتو (بالعربي أو الإنجليزي)
@@ -5957,4 +6622,7 @@ module.exports = {
     awardGamePointsDetailed,
     getGamePoints,
     saveGamePoints, lunaPlus, LUNA_MODELS, getLunaInlineMedia, senderSpeedActive, MENU_SECTIONS,
+    // للاختبارات: نظام التصميم + دوال الكورة النقية (يوم الخرطوم/حالات/عرض)
+    design, sendText, maxBot, handleMaxCommand, runMaxDueJobs, __setMaxDeps: (o) => Object.assign(MAX_DEPS, o || {}),
+    football: { shiftDay, targetDayCAT, dayCAT, dateStrForDay, selectDayEvents, matchState, matchCounters, fmtMatch, renderMatches, renderStandings, espnDayEvents, arTeam, LEAGUE_META },
 };
