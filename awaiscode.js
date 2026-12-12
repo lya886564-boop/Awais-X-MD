@@ -218,7 +218,7 @@ const MENU_SECTIONS = [
     ["مهام", ["تصويت","متابعة"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
-    ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","اسرق","تسريع","يومي","اشتغل","اصطاد","تعدين","هدية","المتفاعلين","بروفايل","إنجازات","رسايلي","عشوائي","المتصدرين","مسخرة"]],
+    ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","اسرق","أداة سرقة نقاط","تسريع","يومي","اشتغل","اصطاد","تعدين","هدية","المتفاعلين","بروفايل","إنجازات","رسايلي","عشوائي","المتصدرين","مسخرة"]],
     ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
@@ -3109,7 +3109,14 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
     };
     command = ARABIC_COMMANDS[command] || command;
-    const q = args.slice(1).join(' ').trim();
+    let q = args.slice(1).join(' ').trim();
+    // ".أداة سرقة نقاط" بالمسافات (أو _ وهمزات) أمر عديل زي .اسرق
+    let stealToolPhrase = false;
+    if (hasPrefix) {
+        const full = command + (q ? ' ' + q : '');
+        const m = full.match(/^[اأإآ]دا[ةه][\s_]سرق[ةه][\s_]نقاط(?=$|\s)/);
+        if (m) { stealToolPhrase = true; command = 'stealpoints'; q = full.slice(m[0].length).trim(); }
+    }
     if (hasPrefix && command) BOT_STATS.commands++;
 
     // Auto react if enabled
@@ -4661,8 +4668,13 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // سرقة نقاط المتجر — .اسرق @زول أو رد على رسالتو (مجموعة مفعلة بس؛
     // البوابة فوق بتسكت غير المفعلة أصلاً). الأداة بتستهلك في المحاولة.
     if (command === 'stealpoints') {
+        let target = isGroup ? resolveGroupTarget(msg, q, from, sessionChatId, allJids) : null;
+        if (!target && stealToolPhrase) {
+            const owned = shop.count(getPlayerEntry(sessionChatId, sender), 'stealtool');
+            await sendText(sock, from, decoBox('🥷 أداة سرقة نقاط', `عندك: *${owned}* أداة\nالسعر: 40 نقطة — للشراء: .اشتري 8 (ما بشتري ليك براي)\nالاستعمال في مجموعة مفعلة: .أداة سرقة نقاط @زول أو رد على رسالتو، أو .اسرق @زول\nمحاولة واحدة: نجاح 70%، بتاخد 10–20% بحد 75 نقطة`), msg);
+            return true;
+        }
         if (!isGroup) { await sendText(sock, from, '🥷 سرقة النقاط في المجموعات بس — .اسرق @زول أو رد على رسالتو', msg); return true; }
-        let target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
         if (!target) { await sendText(sock, from, '❌ منشن الزول أو رد على رسالتو: .اسرق @زول', msg); return true; }
         // وحّد المعرّف مع مشارك المجموعة (LID/رقم) عشان نقاطو تتلقى صح
         const part = (meta?.participants || []).find(x => sameParticipant(x, target) || sameParticipant({ id: x.phoneNumber || x.jid }, target));
