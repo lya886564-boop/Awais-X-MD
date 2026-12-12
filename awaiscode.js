@@ -2428,6 +2428,29 @@ async function askGuessRound(sock, from, msg) {
 }
 
 const QUIZ_LETTERS = ['أ', 'ب', 'ج', 'د'];
+// وقت المسابقات بخيارات بس (.مسابقة/.اسئلة_انمي/.مسابقة_دينية): 20 ثانية
+// لكل سؤال، والتايمر بيبدأ بعد إرسال السؤال فعلياً. التخمين/اللغز/الرقم زي ما هم.
+const QUIZ_SECONDS = 20;
+
+// سؤال مسابقة مفتوح فعلياً؟ (اترسل، ما بنتقدم للجاي، ووقته ما انتهى)
+function isQuizQuestionOpen(game) {
+    if (!game || (game.type !== 'quiz' && game.type !== 'quizround')) return false;
+    if (game.advancing || game.questionOpen === false) return false;
+    if (game.questionEndsAt && Date.now() >= game.questionEndsAt) return false;
+    if (game.type === 'quiz') return !!game.answer && game.correctIdx >= 0;
+    return !!game.questions?.[game.idx];
+}
+// إجابة مسابقة خطأ: تفاعل ❌ بس على رسالتها، بدون كلام وبدون لمس السؤال
+// أو الخيارات أو التايمر. نفس الرسالة لو وصلت مرتين ما بتتفاعل مرتين.
+async function reactWrongQuizAnswer(sock, msg, game) {
+    const id = msg?.key?.id;
+    if (id) {
+        if (!game.wrongReactedIds) game.wrongReactedIds = new Set();
+        if (game.wrongReactedIds.has(id)) return;
+        game.wrongReactedIds.add(id);
+    }
+    await react(sock, msg, '❌');
+}
 
 // أسئلة أنمي عربية جاهزة — بديل مضمون لما سؤال الإنترنت أو الترجمة ما يشتغل (المسابقة لازم تكون عربي دايماً)
 const ARABIC_QUIZ_QUESTIONS = [
@@ -2479,6 +2502,8 @@ async function askQuizQuestion(sock, from, msg) {
     if (!game || game.type !== 'quiz') return;
     if (game.timer) { clearTimeout(game.timer); game.timer = null; }
     game.advancing = false;
+    game.questionOpen = false; // السؤال القديم اتقفل؛ ما في إجابات لحد الجاي يترسل
+    game.questionEndsAt = null;
     try {
         let questionAr = '', optionsAr = [], correct = '';
         try {
@@ -2506,22 +2531,28 @@ async function askQuizQuestion(sock, from, msg) {
         }
         const sh = shuffleOptions(optionsAr, correct, game.lastCorrectIdx);
         const options = sh.options;
+        game.question = questionAr;
         game.answer = correct;
         game.options = options; // لتلميح المتجر (.تلميح)
         game.correctIdx = sh.correctIdx;
         game.lastCorrectIdx = sh.correctIdx;
+        game.wrongReactedIds = new Set();
         const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
-        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
+        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
+        // التايمر بيبدأ هسي بعد الإرسال، ما بياكله تأخير الأمر أو جلب السؤال
+        game.questionOpen = true;
+        game.questionEndsAt = Date.now() + QUIZ_SECONDS * 1000;
         game.timer = setTimeout(async () => {
             if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
             const g = activeGames.get(from);
             if (!g || g.type !== 'quiz' || g.advancing) return;
             g.advancing = true;
+            g.questionOpen = false;
             try {
                 await sock.sendMessage(from, { text: `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${QUIZ_LETTERS[g.correctIdx]}) ${g.answer}*\n\n🔜 السؤال الجاي...` });
             } catch {}
             await askQuizQuestion(sock, from, msg);
-        }, 60000);
+        }, QUIZ_SECONDS * 1000);
     } catch (e) {
         endGame(from);
         await sendText(sock, from, '❌ ما قدرت أجيب سؤال هسه (مشكلة في الاتصال)، جرب .مسابقة تاني بعد شوية', msg);
@@ -2597,7 +2628,6 @@ async function startNumberGame(sock, from, msg) {
 }
 
 const QUIZ_ROUND_TOTAL = 5;
-const QUIZ_ROUND_SECONDS = 30;
 
 async function startQuizRoundGame(sock, from, msg) {
     if (activeGames.has(from)) {
@@ -2633,6 +2663,9 @@ async function advanceQuizRound(sock, from, msg) {
     const game = activeGames.get(from);
     if (!game || game.type !== 'quizround') return;
     if (game.timer) { clearTimeout(game.timer); game.timer = null; }
+    game.questionOpen = false; // ما في إجابات لحد السؤال الجاي يترسل
+    game.questionEndsAt = null;
+    game.wrongReactedIds = new Set();
     game.idx++;
     if (game.idx >= game.questions.length) {
         const entries = Object.entries(game.scores);
@@ -2653,18 +2686,22 @@ async function advanceQuizRound(sock, from, msg) {
     const q = game.questions[game.idx];
     const optsText = q.options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
     const label = game.label || '🎌 *أسئلة أنمي*';
-    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_ROUND_SECONDS} ثانية`, msg);
+    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية`, msg);
     game.advancing = false;
+    // التايمر بيبدأ هسي بعد الإرسال، ما بياكله تأخير الأمر أو جلب الأسئلة
+    game.questionOpen = true;
+    game.questionEndsAt = Date.now() + QUIZ_SECONDS * 1000;
     game.timer = setTimeout(async () => {
         if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
         const g = activeGames.get(from);
         if (!g || g.type !== 'quizround' || g.advancing) return;
         g.advancing = true;
+        g.questionOpen = false;
         try {
             await sendText(sock, from, `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${QUIZ_LETTERS[g.questions[g.idx].correctIdx]}) ${g.questions[g.idx].answer}*`, msg);
         } catch {}
         await advanceQuizRound(sock, from, msg);
-    }, QUIZ_ROUND_SECONDS * 1000);
+    }, QUIZ_SECONDS * 1000);
 }
 
 // ── مسابقة دينية (.مسابقة_دينية): نفس محرك جولة الأسئلة لكن بأسئلة إسلامية جاهزة (بدون نت) ──
@@ -2863,15 +2900,16 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
     if (!guess) return false;
     // جولة أسئلة الأنمي: كل إجابة صحيحة = نقطة، والجولة بتكمل للسؤال البعدو.
     if (game.type === 'quizround') {
-        if (game.advancing) return true;
+        if (!isQuizQuestionOpen(game)) return false;
         const q = game.questions[game.idx];
         if (!q) return false;
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         let ok = false;
         if (guess.length === 1 && letterMap[guess] !== undefined) ok = letterMap[guess] === q.correctIdx;
         else ok = fuzzyMatch(guess, [q.answer]);
-        if (!ok) return false;
+        if (!ok) { await reactWrongQuizAnswer(sock, msg, game); return false; }
         game.advancing = true;
+        game.questionOpen = false;
         game.scores[sender] = (game.scores[sender] || 0) + 1;
         const aw = awardGamePointsDetailed(sessionChatId, sender, 5); const bank = aw.balance;
         await react(sock, msg, '✅');
@@ -2884,6 +2922,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         await advanceQuizRound(sock, from, msg);
         return true;
     }
+    if (game.type === 'quiz' && !isQuizQuestionOpen(game)) return false;
     let correct = false;
     if (game.type === 'guess' || game.type === 'anime') {
         correct = fuzzyMatch(guess, game.accepted);
@@ -2924,11 +2963,16 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
             return false;
         }
     }
-    if (!correct) return false;
+    if (!correct) {
+        // خطأ في المسابقة: ❌ بس — نفس السؤال والخيارات والإجابة والتايمر ثابتين
+        if (game.type === 'quiz') await reactWrongQuizAnswer(sock, msg, game);
+        return false;
+    }
     // المسابقة مستمرة: بعد كل إجابة صحيحة يجي سؤال جديد، لحد ما يتكتب .مسابقة ايقاف
     if (game.type === 'quiz') {
         if (game.advancing) return true;
         game.advancing = true;
+        game.questionOpen = false;
         if (game.timer) { clearTimeout(game.timer); game.timer = null; }
         const aw = awardGamePointsDetailed(sessionChatId, sender, 10); const bank = aw.balance;
         await react(sock, msg, '✅');
@@ -3280,6 +3324,15 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
     if (!hasPrefix && !forwardedChannel && await runAutoSafety()) return true;
+    // إجابات المسابقات بخيارات سريعة: بتتفحص قبل التأخير البشري 5–12 ثانية
+    // (وحتى جرعة التسريع)، عشان ❌ على الخطأ توصل طوالي والـ20 ثانية تكون
+    // عادلة. الأوامر ونداء لونا بكلام ومنشورات القنوات ورقم القائمة برة،
+    // وباقي الألعاب (تخمين/لغز/رقم) بتفضل على التأخير زي ما هي.
+    if (!hasPrefix && !isFromMe && text && !forwardedChannel && !menuNumberReply && !groupLinksPhrase
+        && !(itachiParsed && itachiParsed.rest) && isQuizQuestionOpen(activeGames.get(from))) {
+        await checkGameGuess(sock, from, msg, sender, senderN, text, sessionChatId);
+        return true;
+    }
     if (replyTrigger) {
         // التأخير العشوائي على الكل حتى المالك (2026-12-12: "انا زاتي يتاخر معاي") — صلاحيات المالك زي ما هي
         // تأخير عشوائي 5–12 ثانية، و"يكتب..." في آخره وتفضل أثناء تجهيز
@@ -5153,6 +5206,9 @@ module.exports = {
     // للاختبارات: فحص إجابات الألعاب (حروف أ/ب/ج/د)
     checkGameGuess,
     activeGames,
+    QUIZ_SECONDS,
+    isQuizQuestionOpen,
+    advanceQuizRound,
     // للاختبارات: مطابقة الإجابات المرنة + خلط الخيارات + قائمة قسم واحد
     fuzzyMatch,
     shuffleOptions,
