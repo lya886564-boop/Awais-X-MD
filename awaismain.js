@@ -32,6 +32,7 @@ const {
     updateCachedMessage
 } = require('./awaiscode');
 const { cleanPhone } = require('./lib/env');
+const human = require('./lib/human-behavior'); // نوم واتساب 21:00–04:00 CAT + استثناء رمضان
 
 // ── Mode: telegram | terminal | web ──
 const _rawMode = String(process.env.BOT_MODE || 'telegram').toLowerCase();
@@ -234,6 +235,16 @@ class Session {
         this._timer = null;          // reconnect timer
         this._codeTimer = null;      // pairing-code expiry timer
         this._stopped = false;
+        this._connected = false;     // true only after connection 'open' (sock.user alone can exist before that)
+        this._wantConnection = false;
+        this._pendingPhone = '';
+        this._nightSleeping = false;
+        this._ramadanWake = false;   // brief Ramadan-only night connection (scheduled sends only)
+        this._openWaiters = [];
+        this._nightSchedule = human.createNightSchedule({
+            onSleep: () => this._enterNightSleep(),
+            onWake: () => this._wakeFromNight(),
+        });
         fs.mkdirSync(this.authPath, { recursive: true });
     }
 
@@ -244,8 +255,15 @@ class Session {
         this._keepAlive = this._timer = this._codeTimer = null;
     }
 
+    _notifyOpen(ok) {
+        const waiters = this._openWaiters.splice(0);
+        for (const resolve of waiters) resolve(!!ok);
+    }
+
     _closeSock() {
         this._gen++;                 // old socket events are ignored from now on
+        this._connected = false;
+        this._notifyOpen(false);
         const old = this.sock;
         this.sock = null;
         if (!old) return;
@@ -256,8 +274,95 @@ class Session {
     // Stop this session for good (no auto-reconnect)
     stop() {
         this._stopped = true;
+        this._wantConnection = false;
+        this._nightSleeping = false;
+        this._ramadanWake = false;
+        this._nightSchedule.stop();
         this._clearTimers();
         this._closeSock();
+    }
+
+    // ── Real night sleep 21:00–04:00 Africa/Khartoum ──
+    // The Baileys socket is ended (NOT logout: the linked device and creds stay),
+    // every reconnect/presence/pairing timer is cleared, and one timer waits for
+    // 04:00. The HTTP health server lives in index.js and is never touched here.
+    _enterNightSleep() {
+        if (this._stopped || !human.isNightKhartoum()) return;
+        const wasSleeping = this._nightSleeping;
+        this._nightSleeping = true;
+        this._ramadanWake = false;
+        this._clearTimers();
+        this._closeSock();           // sock.end(), never sock.logout()
+        this._nightSchedule.arm();   // exactly one timer, for 04:00 CAT
+        if (!wasSleeping) console.log(`[${this.chatId}] 🌙 Night sleep: WhatsApp disconnected 21:00-04:00 CAT (session kept, no logout) - waiting until 04:00 CAT.`);
+    }
+
+    _wakeFromNight() {
+        if (this._stopped || !this._wantConnection || human.isNightKhartoum()) return;
+        this._nightSleeping = false;
+        this._ramadanWake = false;
+        this._nightSchedule.arm();   // next boundary: 21:00 CAT
+        if (this.sock) return;       // a Ramadan wake reached 04:00: stay connected, no duplicate socket
+        console.log(`[${this.chatId}] ☀️ Morning reconnect: WhatsApp connecting at 04:00 CAT (saved session).`);
+        this.start(this._pendingPhone).catch(e => {
+            console.log(`[${this.chatId}] Morning start error: ${e && e.message} - trying again in 10s`);
+            this._scheduleStart(this._pendingPhone, 10000);
+        });
+    }
+
+    _waitForOpen(ms) {
+        if (this._connected && this.sock) return Promise.resolve(true);
+        return new Promise(resolve => {
+            const done = ok => { clearTimeout(timer); resolve(!!ok); };
+            const timer = setTimeout(() => {
+                const i = this._openWaiters.indexOf(done);
+                if (i >= 0) this._openWaiters.splice(i, 1);
+                resolve(false);
+            }, ms);
+            this._openWaiters.push(done);
+        });
+    }
+
+    /**
+     * Ramadan exception only (called by lib/ramadan.js when mode+reminders are
+     * ON, it is really Ramadan, and a scheduled message is due in sleep):
+     * connect briefly, run the scheduled send, disconnect again. Incoming
+     * messages are ignored for the whole night (see messages.upsert), pairing
+     * is never requested, and connection failure gets 2 bounded attempts
+     * (25s each) — never a reconnect loop. Reaching 04:00 stays connected.
+     */
+    async withRamadanNightWake(fn) {
+        if (this._stopped || !this._wantConnection || !human.isNightKhartoum()) return false;
+        if (this._ramadanWake) return false; // one brief window at a time
+        this._ramadanWake = true;
+        this._nightSleeping = true;
+        console.log(`[${this.chatId}] 🌙 Ramadan wake: briefly connecting WhatsApp for a scheduled Ramadan message.`);
+        try {
+            for (let attempt = 1; attempt <= 2; attempt++) {
+                if (!human.isNightKhartoum()) break;
+                await this.start(this._pendingPhone);
+                if (this.sock && await this._waitForOpen(25000) && this.sock) {
+                    await fn(this.sock);
+                    return true;
+                }
+                this._clearTimers();
+                this._closeSock();
+                if (attempt < 2 && human.isNightKhartoum()) await new Promise(r => setTimeout(r, 2000));
+            }
+            if (!human.isNightKhartoum() && this.sock && this._connected) { await fn(this.sock); return true; }
+            console.log(`[${this.chatId}] 🌙 Ramadan wake: WhatsApp did not connect in 2 attempts - staying disconnected (no retry loop).`);
+            return false;
+        } finally {
+            this._ramadanWake = false;
+            if (human.isNightKhartoum()) {
+                this._enterNightSleep();
+                console.log(`[${this.chatId}] 🌙 Ramadan wake finished: WhatsApp disconnected again until 04:00 CAT.`);
+            } else {
+                this._nightSleeping = false;
+                this._nightSchedule.arm();
+                if (!this.sock && this._wantConnection && !this._stopped) this._wakeFromNight();
+            }
+        }
     }
 
     // Stop + forget a number that cannot be linked (clean state for the next "add")
@@ -359,6 +464,10 @@ class Session {
 
     _scheduleStart(phone, ms) {
         if (this._stopped) return;
+        this._wantConnection = true;
+        this._pendingPhone = phone || '';
+        if (human.isNightKhartoum() && !this._ramadanWake) { this._enterNightSleep(); return; }
+        this._nightSchedule.arm();
         if (this._timer) clearTimeout(this._timer);
         this._timer = setTimeout(() => {
             this._timer = null;
@@ -371,6 +480,12 @@ class Session {
 
     async start(phone) {
         if (this._stopped) return;
+        phone = phone || '';
+        this._wantConnection = true;
+        this._pendingPhone = phone;
+        if (human.isNightKhartoum() && !this._ramadanWake) { this._enterNightSleep(); return; }
+        if (!human.isNightKhartoum()) this._nightSleeping = false;
+        this._nightSchedule.arm();
         this._clearTimers();
         this._closeSock();
         const gen = this._gen;
@@ -388,6 +503,7 @@ class Session {
 
         const { state, saveCreds } = await useMultiFileAuthState(this.authPath);
         if (gen !== this._gen || this._stopped) return;
+        if (human.isNightKhartoum() && !this._ramadanWake) { this._enterNightSleep(); return; }
 
         // WhatsApp checks the client version during login and rejects outdated ones (405) - also for
         // already-linked sessions, which then get logged out (device removed). The version must therefore
@@ -410,9 +526,11 @@ class Session {
             catch (e) { console.log(`[${id}] Could not read the latest WhatsApp version (${e && e.message}) - using the built-in one.`); }
         }
         if (gen !== this._gen || this._stopped) return;
+        if (human.isNightKhartoum() && !this._ramadanWake) { this._enterNightSleep(); return; }
 
         if (phone) this._phone = String(phone).replace(/\D/g, '');
         const needPairing = !!phone && !credsPaired(state.creds);
+        if (needPairing && human.isNightKhartoum()) return; // a Ramadan wake never pairs; pairing waits for daytime
         if (needPairing && this._codesShown >= MAX_PAIR_ATTEMPTS) return this._giveUpPairing();
 
         const sock = makeWASocket({
@@ -443,7 +561,7 @@ class Session {
         let codeAsked = false;
         let codeShown = false;
         const askCode = async () => {
-            if (codeAsked || !needPairing || gen !== this._gen || this._stopped) return;
+            if (codeAsked || !needPairing || gen !== this._gen || this._stopped || human.isNightKhartoum()) return;
             codeAsked = true;
             try {
                 const code = await sock.requestPairingCode(phone.replace(/[^0-9]/g, ''));
@@ -526,6 +644,12 @@ Steps
         sock.ev.on('connection.update', async (update) => {
             if (gen !== this._gen || this._stopped || this._manualLogout) return;
             const { connection, lastDisconnect, qr, isNewLogin } = update;
+            if (human.isNightKhartoum() && !this._ramadanWake) {
+                if (credsPaired(state.creds)) { try { await saveCreds(); } catch {} }
+                this._enterNightSleep();
+                return;
+            }
+            if (qr && human.isNightKhartoum()) return; // Ramadan wake: no pairing, no session cleanup at night
 
             if (qr) {
                 if (needPairing) askCode();   // socket is ready -> now it is safe to ask for the code
@@ -538,6 +662,8 @@ Steps
             }
 
             if (connection === 'open') {
+                this._connected = true;
+                this._notifyOpen(true);
                 this._everOpened = true;
                 this._openedAt = Date.now();   // start of the post-connect quiet window (see messages.upsert)
                 autoRepaired.delete(this.chatId);   // a later logout may be re-paired automatically again
@@ -551,6 +677,7 @@ Steps
 
                 // Keepalive
                 this._keepAlive = setInterval(async () => {
+                    if (human.isNightKhartoum()) return; // no presence at night, Ramadan wake included
                     try { await this.sock.sendPresenceUpdate('available'); } catch {}
                 }, 4 * 60 * 1000);
 
@@ -608,7 +735,10 @@ WhatsApp pe bhejo:
             }
 
             if (connection === 'close') {
+                this._connected = false;
+                this._notifyOpen(false);
                 this._clearTimers();
+                if (human.isNightKhartoum() && this._ramadanWake) return; // withRamadanNightWake owns the bounded retry
                 const err = lastDisconnect && lastDisconnect.error;
                 const code = err && err.output && err.output.statusCode;
                 const why = describeClose(code, err);
@@ -744,11 +874,13 @@ The bot keeps trying and comes back by itself.
 
         // ── Messages ──
         sock.ev.on('messages.upsert', async ({ messages, type }) => {
-            if (type !== 'notify') return;
+            if (type !== 'notify' || gen !== this._gen || this._stopped) return;
+            if (human.isNightKhartoum()) return; // disconnected, or Ramadan wake: scheduled sends only, no incoming work
 
             for (const msg of messages) {
                 try {
                     if (!msg.message) continue;
+                    if (human.isStaleWhatsAppMessage(msg.messageTimestamp)) continue; // sent in sleep / >15 min old: no morning burst
 
                     cacheMessage(this.chatId, msg);   // anti-delete / anti-edit (a small cache per session)
 
@@ -775,6 +907,7 @@ The bot keeps trying and comes back by itself.
         // ── Anti-Delete & Anti-Edit ──
         // WhatsApp reports "deleted for everyone" and "edited" through messages.update (not messages.delete).
         sock.ev.on('messages.update', async (updates) => {
+            if (gen !== this._gen || this._stopped || human.isNightKhartoum()) return;
             try {
                 for (const u of updates || []) {
                     const key = u && u.key;
@@ -797,6 +930,7 @@ The bot keeps trying and comes back by itself.
         });
 
         sock.ev.on('messages.delete', async (item) => {
+            if (gen !== this._gen || this._stopped || human.isNightKhartoum()) return;
             try {
                 const keys = (item && item.keys) || (item && item.key ? [item.key] : []);
                 for (const key of keys) await this._reportDeleted(sock, key);
@@ -807,6 +941,7 @@ The bot keeps trying and comes back by itself.
 
         // ── Group participants (Welcome + Goodbye) ──
         this.sock.ev.on('group-participants.update', async (update) => {
+            if (gen !== this._gen || this._stopped || human.isNightKhartoum()) return;
             try {
                 const settings = getSessionSettings(this.chatId);
                 if (!(Array.isArray(settings.activeGroups) && settings.activeGroups.includes(update.id))) return; // bot is off in this group: no welcome/goodbye
@@ -1713,8 +1848,10 @@ console.log('Auto Status Seen + React + Autoreacts + Autotyping ON by default.')
 cleanTempFiles();
 setInterval(cleanTempFiles, 30 * 60 * 1000).unref();
 // وضع رمضان: حكمة كل ساعة + تنبيه قبل الأذان + تنبيه السحور (يعمل فقط عند تفعيله بـ .رمضان تفعيل)
-try { require('./lib/ramadan').startRamadanScheduler(() => sessions, getSessionSettings); } catch (e) { console.log('[RAMADAN] scheduler failed to start: ' + (e && e.message)); }
-if (MODE === 'telegram') {
+if (process.env.AWAIS_TEST_NO_BOOT !== '1') try { require('./lib/ramadan').startRamadanScheduler(() => sessions, getSessionSettings); } catch (e) { console.log('[RAMADAN] scheduler failed to start: ' + (e && e.message)); }
+if (process.env.AWAIS_TEST_NO_BOOT === '1') {
+    // automatic tests: Session class only, no boot
+} else if (MODE === 'telegram') {
     console.log('Telegram premium panel ready. /start for buttons.');
     restoreTelegramSessions();
     notifyOwnerStarted();
@@ -1727,4 +1864,4 @@ if (MODE === 'telegram') {
 }
 
 // Exposed for the automatic tests only (the bot itself is started by index.js)
-module.exports = { addNumber, removeNumber, sessions };
+module.exports = { addNumber, removeNumber, sessions, Session };

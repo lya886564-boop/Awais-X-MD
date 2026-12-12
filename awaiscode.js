@@ -26,6 +26,9 @@ const yt = require('./lib/youtube');
 const ramadan = require('./lib/ramadan');
 const aiMemory = require('./lib/ai-memory');
 const human = require('./lib/human-behavior');
+// الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
+// ماسنجر محادثاته بادئة messenger: وما بتتأثر.
+const isWhatsAppNight = (jid) => !String(jid || '').startsWith('messenger:') && human.isNightKhartoum();
 const { sendSectionsList, getInteractiveTapId } = require('./lib/interactive');
 const { toAudio, toSticker, parseClipRange } = require('./lib/converter');
 const { buildSoundSticker, audioBufferToOpus, sendSoundSticker, injectWhatsAppExif, buildWhatsAppStickerMeta } = require('./lib/sound-sticker');
@@ -179,7 +182,7 @@ async function sendText(sock, from, text, msg) {
 async function sendWithTyping(sock, from, text, msg, chatId) {
     const settings = getSessionSettings(chatId);
     if (settings.autotyping) {
-        try { await sock.sendPresenceUpdate('composing', from); } catch {}
+        await human.safePresence(sock, 'composing', from);
         await new Promise(r => setTimeout(r, 800));
     }
     return sendText(sock, from, text, msg);
@@ -1183,6 +1186,7 @@ async function handleRemind(sock, from, msg, q) {
         const l = reminders.get(from) || [];
         const idx = l.findIndex(r => r.timer === timer);
         if (idx >= 0) l.splice(idx, 1);
+        if (isWhatsAppNight(from)) return; // تذكير وقته بالليل: بيتلغي بصمت، ما بيصحي واتساب ولا بيتراكم للصباح
         try { await sock.sendMessage(from, { text: `⏰ *تذكير!*\n\n${text}` }); } catch {}
     }, ms);
     list.push({ timer, text, at: Date.now() + ms });
@@ -1923,7 +1927,7 @@ async function handleGeminiAI(sock, from, msg, userText, sessionChatId) {
 
     try {
         await react(sock, msg, '🤖');
-        try { await sock.sendPresenceUpdate('composing', from); } catch {}
+        await human.safePresence(sock, 'composing', from);
 
         // ذاكرة المحادثة: آخر 20 تبادلاً + الحقائق المحفوظة بأمر .تذكر
         const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
@@ -2337,6 +2341,7 @@ async function askGuessRound(sock, from, msg) {
             }).catch(() => {});
         }
         game.timer = setTimeout(async () => {
+            if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
             const g = activeGames.get(from);
             if (!g || (g.type !== 'guess' && g.type !== 'anime') || g.advancing) return;
             g.advancing = true;
@@ -2445,6 +2450,7 @@ async function askQuizQuestion(sock, from, msg) {
         const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
         await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
         game.timer = setTimeout(async () => {
+            if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
             const g = activeGames.get(from);
             if (!g || g.type !== 'quiz' || g.advancing) return;
             g.advancing = true;
@@ -2496,6 +2502,7 @@ async function startRiddleGame(sock, from, msg) {
     const accepted = item.a.map(normalizeAnswer);
     const game = { type: 'riddle', answer: item.a[0], accepted, timer: null, startedAt: Date.now() };
     game.timer = setTimeout(async () => {
+        if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
         if (!activeGames.has(from)) return;
         activeGames.delete(from);
         try {
@@ -2515,6 +2522,7 @@ async function startNumberGame(sock, from, msg) {
     const target = 1 + Math.floor(Math.random() * 100);
     const game = { type: 'number', answer: String(target), target, timer: null, startedAt: Date.now() };
     game.timer = setTimeout(async () => {
+        if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
         if (!activeGames.has(from)) return;
         activeGames.delete(from);
         try {
@@ -2585,6 +2593,7 @@ async function advanceQuizRound(sock, from, msg) {
     await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_ROUND_SECONDS} ثانية`, msg);
     game.advancing = false;
     game.timer = setTimeout(async () => {
+        if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
         const g = activeGames.get(from);
         if (!g || g.type !== 'quizround' || g.advancing) return;
         g.advancing = true;
@@ -2947,6 +2956,10 @@ async function handleCommands(sock, msg, sessionChatId) {
 async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     BOT_STATS.messages++;
     const from = msg.key.remoteJid;
+    // واتساب مفصول أصلاً 21:00–04:00 CAT (awaismain.js) حتى للمالك؛
+    // دي حماية إضافية لو رسالة كانت في الطريق لحظة الفصل: سكوت تام،
+    // لا أوامر ولا ذكاء ولا ألعاب ولا حماية ولا رسالة نوم.
+    if (isWhatsAppNight(from)) return true;
     const isGroup = from.endsWith('@g.us');
     const isFromMe = msg.key.fromMe;
     const sender = msg.key.participant || from;
@@ -3059,7 +3072,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
 
     // ── الحماية التلقائية (منع شتائم/رموز/روابط) ──
-    // بتشتغل دايماً، حتى بالليل ومن غير تأخير: الطرد حماية، ما رد محادثة.
+    // بتشتغل بالنهار من غير تأخير: الطرد حماية، ما رد محادثة. بالليل واتساب مفصول أصلاً.
     async function runAutoSafety() {
         if (!(isGroup && botAdmin && !isAdmin && !isFromMe)) return false;
         if (settings.antigali && hasGali(text)) {
@@ -3093,25 +3106,12 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         && parseInt(cmd, 10) >= 1 && parseInt(cmd, 10) <= MENU_SECTIONS.length;
     const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
-    // الحماية على الرسايل العادية قبل النوم/التأخير (الأوامر حمايتها في آخر
+    // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
     if (!hasPrefix && !forwardedChannel && await runAutoSafety()) return true;
     if (isOwner) {
-        // المالك فوري دايماً ومستثنى من النوم — يتحكم ويجرب في أي وقت
+        // المالك فوري بالنهار (بالليل الاتصال مفصول حتى ليهو)
         if (replyTrigger && settings.autotyping) humanState.stopTyping = await human.startTyping(sock, from);
-    } else if (human.isNightKhartoum()) {
-        // نوم الليل 00:00–07:00 بتوقيت السودان: ما في أوامر ولا ذكاء ولا
-        // ألعاب ولا تفاعلات تلقائية لغير المالك. رسالة نوم واحدة بس في
-        // المحادثة في الليلة، وبنفس التأخير البشري. الحماية والجدولة
-        // (رمضان/التذكيرات) شغالة زي ما هي.
-        if (replyTrigger) {
-            if (human.claimSleepNotice(sessionChatId, from)) {
-                humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping });
-                try { await sock.sendMessage(from, { text: human.SLEEP_MESSAGE }, { quoted: msg }); } catch {}
-            }
-            return true;
-        }
-        return true; // كلام عادي بالليل: سكوت تام (الحماية اشتغلت فوق)
     } else if (replyTrigger) {
         // تأخير عشوائي 5–12 ثانية، و"يكتب..." في آخره وتفضل أثناء تجهيز
         // الرد (تنزيل/بحث/ذكاء) لحدي الإرسال — الغلاف بيطفيها بعدين.
@@ -3120,6 +3120,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         // تفاعل بس من غير رد: نفس الانتظار العشوائي، لكن من غير "يكتب..."
         await human.humanWait(sock, from, { typing: false });
     }
+    if (isWhatsAppNight(from)) return true; // الليل دخل أثناء الانتظار: ما في إرسال
     if (settings.autoreacts && !isFromMe && text) {
         const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
         await react(sock, msg, emoji);
@@ -4672,7 +4673,7 @@ async function handleWallpaper(sock, from, msg, q) {
 
 // Status handler (called from main)
 async function handleStatus(sock, msg, sessionChatId) {
-    if (human.isNightKhartoum()) return; // نايم: ما في مشاهدة/تفاعل حالة الساعة 3 صباحاً
+    if (human.isNightKhartoum()) return; // واتساب مفصول بالليل: ما في مشاهدة/تفاعل حالة
     const settings = getSessionSettings(sessionChatId);
     if (!settings.statusSeen && !settings.statusReact) return;
 
