@@ -30,6 +30,7 @@ const shop = require('./lib/shop');
 const activity = require('./lib/activity');
 const itachiCall = require('./lib/itachi-call');
 const groupLinks = require('./lib/group-links');
+const lunaStore = require('./lib/luna-store');
 // الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
 // ماسنجر محادثاته بادئة messenger: وما بتتأثر.
 const isWhatsAppNight = (jid) => !String(jid || '').startsWith('messenger:') && human.isNightKhartoum();
@@ -285,8 +286,13 @@ function getSectionMenu(query) {
 }
 
 // نص الرسالة المقتبسة (لو المستخدم رد على رسالة) — لأي شكل (نص/صورة/تفاعلية)
+function getContextInfo(m) {
+    const x = m.message || {};
+    return x.extendedTextMessage?.contextInfo || x.imageMessage?.contextInfo || x.videoMessage?.contextInfo
+        || x.audioMessage?.contextInfo || x.documentMessage?.contextInfo || x.stickerMessage?.contextInfo || null;
+}
 function getQuotedText(m) {
-    const qm = m.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const qm = getContextInfo(m)?.quotedMessage;
     if (!qm) return '';
     return qm.conversation || qm.extendedTextMessage?.text || qm.interactiveMessage?.body?.text
         || qm.imageMessage?.caption || qm.listMessage?.description || '';
@@ -2880,18 +2886,23 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const called = opts.called || 'لونا';
     let reply = '';
     const apiKey = opts.apiKey !== undefined ? opts.apiKey : (CONFIG.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '');
-    const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
-    const recentReplies = mem.history.filter(h => h.role === 'model').map(h => h.text).slice(-5);
+    // ذاكرة لونا للشخص ده براهو في المحادثة دي (ما ذاكرة المحادثة كلها)،
+    // عشان كلام الناس ما يتخلط ولا يتنسب لزول تاني.
+    const store = opts.store || lunaStore.load(sessionChatId);
     const senderJid = msg.key.participant || from;
+    const senderIds = msg.key.participant ? [msg.key.participant, msg.key.participantAlt] : [from, msg.key.remoteJidAlt];
+    const person = lunaStore.personFor(store, from, senderIds, itachiCall.sanitizeWhatsAppName(msg.pushName));
+    const mem = { history: person ? person.history : [] };
+    const recentReplies = mem.history.filter(h => h.role === 'model').map(h => h.text).slice(-5);
     const groupUsers = sessionChatId && from.endsWith('@g.us') ? activity.usersOf(getActivityStore(sessionChatId), from) : {};
     const savedUser = groupUsers[senderJid] || groupUsers[msg.key.participantAlt] || {};
     const ctx = {
         // اسم واتساب بس: pushName الرسالة دي، وإلا pushName محفوظ من
         // رسالة فاتت لنفس الزول في المجموعة. ما في اسم؟ ما بنخترع ولا رقم.
-        name: itachiCall.sanitizeWhatsAppName(msg.pushName) || itachiCall.sanitizeWhatsAppName(savedUser.name),
+        name: itachiCall.sanitizeWhatsAppName(msg.pushName) || itachiCall.sanitizeWhatsAppName(person && person.name) || itachiCall.sanitizeWhatsAppName(savedUser.name),
         // ما في عدد رسائل ولا نقاط في سياق الونسة — لونا ما بتحسب رسائل الناس
         isGroup: from.endsWith('@g.us'), recentReplies,
-        text: rest, emotion: itachiCall.emotionOf(rest),
+        text: rest, emotion: itachiCall.emotionOf(rest), history: mem.history, quotedText: opts.quotedText || '',
     };
     // زهج حقيقي لكل محادثة+مرسل: تكرار/إغراق/إهانات. لو زهجت، رسالة
     // إنجليزية ساخرة واحدة بس فيها "افهم"، وبعدها بترجع عربي طوالي.
@@ -2902,28 +2913,33 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const mood = annoy.annoyed ? itachiCall.noteMood(from, senderKey, 'sarcastic')
         : opts.mood ? itachiCall.noteMood(from, senderKey, opts.mood)
         : itachiCall.selectMood({ chat: from, sender: senderKey, text: rest, emotion: ctx.emotion, random: opts.random });
-    if (annoy.annoyed) reply = itachiCall.annoyedReply(annoy.reason, ctx.name, opts.random);
-    else if (apiKey) {
+    const userText = opts.userText || (rest ? `${called} ${rest}` : called);
+    const fixed = itachiCall.deterministicReply(rest, ctx) || '';
+    reply = fixed;
+    if (!reply && annoy.annoyed) reply = itachiCall.annoyedReply(annoy.reason, ctx.name, opts.random);
+    else if (!reply && apiKey) {
         try {
-            reply = await callGemini(apiKey, rest ? `${called} ${rest}` : called, {
+            reply = await callGemini(apiKey, userText, {
                 history: mem.history, temperature: 0.6, // إبداع عالي كان بيخترع كلمات باللهجة
-                systemText: aiMemory.buildSystemText(itachiCall.personalityPrompt(mood, ctx), mem),
+                systemText: itachiCall.personalityPrompt(mood, ctx), // بلا حقائق محادثة مشتركة: ما نخلط الناس
                 httpPost: opts.httpPost,
             });
+            if (!itachiCall.isSafeLunaReply(reply, ctx)) reply = ''; // اخترع اسم/هوية/تكلف؟ الاحتياطي
         } catch { reply = ''; }
     }
     const namePrefix = ctx.name ? `يا ${ctx.name}، ` : '';
     const bareRecent = recentReplies.map(r => namePrefix && r.startsWith(namePrefix) ? r.slice(namePrefix.length) : r);
-    if (!annoy.annoyed && (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim()))) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
+    if (!fixed && !annoy.annoyed && (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim()))) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
     if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent]);
     reply = itachiCall.addressByName(String(reply).trim().slice(0, 600), ctx.name);
+    const sent = await sock.sendMessage(from, { text: reply }, { quoted: msg });
     if (sessionChatId) {
         try {
-            aiMemory.addTurn(sessionChatId, from, 'user', rest ? `${called} ${rest}` : called);
-            aiMemory.addTurn(sessionChatId, from, 'model', reply);
+            lunaStore.addExchange(person, userText, reply);
+            if (sent?.key?.id) lunaStore.trackMessage(store, from, sent.key.id, reply);
+            lunaStore.save(sessionChatId, store);
         } catch {}
     }
-    await sock.sendMessage(from, { text: reply }, { quoted: msg });
     return reply;
 }
 
@@ -3205,7 +3221,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','روابط_المجموعات':'grouplinks','مجموعاتي':'grouplinks','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','تسريع':'speed','سرعة':'speed','المتفاعلين':'interactors','متفاعلين':'interactors','بروفايل':'profile','مستواي':'profile','مستوى':'profile','إنجازات':'achievements','انجازات':'achievements','رسايلي':'mycount','رسائلي':'mycount','عشوائي':'randommember','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
-        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
+        'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar','لونا':'lunapanel','لوحة_لونا':'lunapanel','لوحه_لونا':'lunapanel'
     };
     command = ARABIC_COMMANDS[command] || command;
     let q = args.slice(1).join(' ').trim();
@@ -3353,10 +3369,22 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         && getQuotedText(msg).includes('قائمة بوت إيتاشي')
         && parseInt(cmd, 10) >= 1 && parseInt(cmd, 10) <= MENU_SECTIONS.length;
     // نداء لونا/بوت بدون بادئة (بداية الرسالة بس، وما من البوت نفسه عشان ما يرد على نفسه)
-    const itachiParsed = (!hasPrefix && !isFromMe && text) ? itachiCall.parseItachiCall(cmd) : null;
+    let itachiParsed = (!hasPrefix && !isFromMe && text) ? itachiCall.parseItachiCall(cmd) : null;
+    // لونا: تحكم المالك بيتسجل طوالي قبل التأخير، والاقتباس بيصحيها
+    // بس لو الرسالة المقتبسة من رسائل لونا نفسها المحفوظة هنا.
+    const lunaData = lunaStore.load(sessionChatId);
+    const ownerLunaParsed = (!hasPrefix && isOwner && text) ? itachiCall.parseItachiCall(cmd) : null;
+    const lunaControl = ownerLunaParsed ? itachiCall.parseLunaControl(ownerLunaParsed.rest) : null;
+    if (lunaControl === 'stop' && !lunaData.stoppedChats.includes(from)) { lunaData.stoppedChats.push(from); lunaStore.save(sessionChatId, lunaData); }
+    if (lunaControl === 'start') { lunaData.globalOn = true; lunaData.stoppedChats = lunaData.stoppedChats.filter(c => c !== from); lunaStore.save(sessionChatId, lunaData); }
+    const quotedInfo = getContextInfo(msg);
+    const lunaQuoted = (!hasPrefix && !isFromMe && text && lunaData.quotedOn && !activeGames.has(from) && quotedInfo?.stanzaId)
+        ? lunaStore.findMessage(lunaData, from, quotedInfo.stanzaId) : null;
+    if (lunaStore.isStopped(lunaData, from) && !lunaControl) itachiParsed = null;
+    const lunaQuotedTrigger = !!lunaQuoted && !lunaStore.isStopped(lunaData, from) && !lunaControl;
     // «لونا جيبي روابط المجموعات» للمالك بس (مطابقة كاملة، ما بتكسر محادثة/ألعاب)
     const groupLinksPhrase = (!hasPrefix && isOwner && text) ? groupLinks.parseGroupLinksPhrase(cmd) : null;
-    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase
+    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
     // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
@@ -3386,6 +3414,11 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         await react(sock, msg, emoji);
     }
 
+    if (lunaControl) {
+        await sock.sendMessage(from, { text: lunaControl === 'stop' ? 'تمام، توقفت في هذه المحادثة.' : 'تمام، عدت للعمل في هذه المحادثة.' }, { quoted: msg });
+        return true;
+    }
+
     // ── إعادة توجيه منشور قناة: تفاعل ❤️ + متابعة، بدون بادئة ──
     if (await handleForwardedChannel(sock, msg, from)) return true;
 
@@ -3405,7 +3438,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // مش بـ fromMe وحدها. Strangers who message the number can use normal commands
     // (.menu, .play ...) but cannot switch features on/off, change the banner, or enable auto-kick.
     const OWNER_ONLY = ['autoreacts', 'autotyping', 'autorecording', 'statusseen', 'statusreact', 'antidelete', 'antiedit',
-        'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner', 'stickerreact', 'stickerreactset', 'stickerreactdel', 'grouplinks'];
+        'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner', 'stickerreact', 'stickerreactset', 'stickerreactdel', 'lunapanel', 'grouplinks'];
     if (command && OWNER_ONLY.includes(command) && !isOwner) {
         await sendText(sock, from, '🔒 مالك هذا البوت فقط يمكنه استخدام هذا الأمر.', msg);
         return true;
@@ -3420,6 +3453,25 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             page: groupLinksPhrase ? groupLinksPhrase.page : groupLinks.parsePage(q)
         });
         await sendText(sock, from, reply, msg);
+        return true;
+    }
+
+    // لوحة تحكم لونا: رقم البوت والمالك 0120591509 بس (isOwner)، وفي
+    // الخاص بس. نص واتساب عادي، بلا أرقام أو معرّفات أو محتوى ذاكرة.
+    if (command === 'lunapanel') {
+        if (!/@(s\.whatsapp\.net|lid)$/.test(from)) { await sendText(sock, from, '🔒 لوحة لونا في الخاص بس.', msg); return true; }
+        const sub = String(q || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/_/g, ' ').trim();
+        let done = '';
+        if (/^(ايقاف|اقفلي|وقف|توقفي)$/.test(sub)) { lunaData.globalOn = false; done = 'توقفت لونا في كل المحادثات.'; }
+        else if (/^(تشغيل|اشتغلي|شغلي|ارجعي)$/.test(sub)) { lunaData.globalOn = true; done = 'اشتغلت لونا تاني.'; }
+        else if (/^اقتباس (ايقاف|وقف)$/.test(sub)) { lunaData.quotedOn = false; done = 'اتقفل رد الاقتباس.'; }
+        else if (/^اقتباس (تشغيل|شغلي)$/.test(sub)) { lunaData.quotedOn = true; done = 'اشتغل رد الاقتباس.'; }
+        else if (/^(تشغيل المحادثات|تصفير الايقاف)$/.test(sub)) { lunaData.stoppedChats = []; done = 'اتشغلت كل المحادثات الموقوفة.'; }
+        else if (/^(مسح الذاكره|امسحي الذاكره|مسح ذاكره)$/.test(sub)) { lunaStore.clearMemory(lunaData); done = 'اتمسحت ذاكرة لونا.'; }
+        else if (sub && !/^(الحاله|حاله|status)$/.test(sub)) done = 'ما فهمت الأمر ده، شوف اللوحة تحت.';
+        if (done) lunaStore.save(sessionChatId, lunaData);
+        const st = lunaStore.stats(lunaData);
+        await sendText(sock, from, `${done ? done + '\n\n' : ''}🌙 *لوحة تحكم لونا*\nالحالة: ${st.globalOn ? 'شغالة ✅' : 'موقوفة ⛔'}\nرد الاقتباس: ${st.quotedOn ? 'شغال ✅' : 'مقفول ⛔'}\nمحادثات موقوفة: ${st.stoppedChats}\nالذاكرة: ${st.people} شخص في ${st.chats} محادثة\n\n.لونا ايقاف\n.لونا تشغيل\n.لونا اقتباس ايقاف\n.لونا اقتباس تشغيل\n.لونا تشغيل المحادثات\n.لونا مسح الذاكرة`, msg);
         return true;
     }
 
@@ -5160,7 +5212,12 @@ async function handleWallpaper(sock, from, msg, q) {
     // "لونا" براها أثناء لعبة = تخمين (ممكن تكون الإجابة!)؛ معاها كلام
     // ("لونا احبك") = نداء، وبيسبق اللعبة والذكاء الدائم — رد واحد بس.
     if (itachiParsed && (itachiParsed.rest || !activeGames.has(from))) {
-        await handleItachiCall(sock, from, msg, itachiParsed.rest, sessionChatId, { called: itachiParsed.called });
+        await handleItachiCall(sock, from, msg, itachiParsed.rest, sessionChatId, { called: itachiParsed.called, store: lunaData, quotedText: lunaQuotedTrigger ? lunaQuoted.text : '' });
+        return true;
+    }
+    // رد على رسالة لونا نفسها: بتكمل الكلام حتى بدون ما يناديها
+    if (lunaQuotedTrigger) {
+        await handleItachiCall(sock, from, msg, cmd, sessionChatId, { store: lunaData, quotedText: lunaQuoted.text, userText: cmd });
         return true;
     }
 
@@ -5258,6 +5315,7 @@ module.exports = {
     activity,
     itachiCall,
     handleItachiCall,
+    lunaStore,
     hintForGame,
     getPlayerEntry,
     awardGamePointsDetailed,
