@@ -46,7 +46,7 @@ const CONFIG = {
     DEFAULT_ANTI_KICK: false,
 
     // Limits
-    YT_MAX_ACTIVE: 3,
+    YT_MAX_ACTIVE: 1, // تحميل يوتيوب واحد في العملية (lib/youtube.js بيفرضها زاتو): استضافة صغيرة,
     MAX_WARN: 3,
 
     // Prefix
