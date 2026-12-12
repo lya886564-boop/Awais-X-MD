@@ -27,6 +27,7 @@ const ramadan = require('./lib/ramadan');
 const aiMemory = require('./lib/ai-memory');
 const human = require('./lib/human-behavior');
 const shop = require('./lib/shop');
+const activity = require('./lib/activity');
 const itachiCall = require('./lib/itachi-call');
 // الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
 // ماسنجر محادثاته بادئة messenger: وما بتتأثر.
@@ -217,7 +218,7 @@ const MENU_SECTIONS = [
     ["مهام", ["تصويت","متابعة"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
-    ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","اسرق","يومي","اشتغل","اصطاد","تعدين","هدية","المتصدرين","مسخرة"]],
+    ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","اسرق","تسريع","يومي","اشتغل","اصطاد","تعدين","هدية","المتفاعلين","بروفايل","إنجازات","رسايلي","عشوائي","المتصدرين","مسخرة"]],
     ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
@@ -1868,7 +1869,7 @@ async function callGemini(apiKey, userText, opts) {
         system_instruction: { parts: [{ text: opts.systemText || AI_SYSTEM }] },
         contents: aiMemory.buildContents(opts.history || [], userText),
         generationConfig: {
-            temperature: 0.7,
+            temperature: opts.temperature != null ? opts.temperature : 0.7,
             maxOutputTokens: 2048 // thinking models ke tokens bhi isi mein ginay jaate hain
         }
     };
@@ -2098,6 +2099,13 @@ function getPlayerEntry(chatId, sender) {
     const pts = getGamePoints(chatId);
     return shop.ensureEntry(pts[sender] || (pts[sender] = { points: 0 }));
 }
+// جرعة تسريع صاحب الرسالة شغالة؟ بنشوف معرّفو والبديل (LID/رقم) عشان
+// الشراء في الخاص يشتغل في المجموعة والعكس. قراءة بس — ما بنعمل سجل جديد.
+function senderSpeedActive(chatId, sender, alt) {
+    const pts = getGamePoints(chatId);
+    return [...new Set([sender, alt].filter(Boolean))]
+        .some(id => shop.speedRemainingMs(pts[id], human.nowMs()) > 0);
+}
 // تلميح المتجر (.تلميح): تلميح حقيقي من حالة اللعبة الشغالة، بدون كشف الإجابة
 function hintForGame(game) {
     if (!game) return null;
@@ -2122,6 +2130,28 @@ function getGameRank(chatId, sender) {
     const sorted = Object.entries(pts).sort((a, b) => b[1].points - a[1].points);
     const idx = sorted.findIndex(([jid]) => jid === sender);
     return { rank: idx >= 0 ? idx + 1 : 0, total: sorted.length };
+}
+// متفاعلي المجموعات: عدّاد رسايل في إعدادات الجلسة، والحفظ مؤجل
+// ثواني عشان كل رسالة في مجموعة نشيطة ما تكتب الملف من جديد.
+const activitySaveTimers = new Map();
+function getActivityStore(chatId) {
+    const s = getSessionSettings(chatId);
+    if (!s.groupActivity || typeof s.groupActivity !== 'object') s.groupActivity = {};
+    return s.groupActivity;
+}
+function scheduleActivitySave(chatId) {
+    if (activitySaveTimers.has(chatId)) return;
+    const t = setTimeout(() => { activitySaveTimers.delete(chatId); setSessionSetting(chatId, 'groupActivity', getActivityStore(chatId)); }, 15000);
+    if (t.unref) t.unref();
+    activitySaveTimers.set(chatId, t);
+}
+function totalTrackedMessages(chatId, ids) {
+    let total = 0;
+    for (const g of Object.values(getActivityStore(chatId))) {
+        const u = ids.map(id => (g.users || {})[id]).find(Boolean);
+        if (u) total += Math.floor(Number(u.count)) || 0;
+    }
+    return total;
 }
 
 // مسخرة خفيفة — للجولات اللي ما في زول عرفها
@@ -2776,17 +2806,26 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const mood = opts.mood || itachiCall.pickMood(opts.random);
     let reply = '';
     const apiKey = opts.apiKey !== undefined ? opts.apiKey : (CONFIG.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '');
+    const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
+    const recentReplies = mem.history.filter(h => h.role === 'model').map(h => h.text).slice(-5);
+    const senderJid = msg.key.participant || from;
+    const ctx = {
+        name: String(msg.pushName || '').trim().slice(0, 30),
+        points: sessionChatId ? (getGamePoints(sessionChatId)[senderJid]?.points ?? null) : null,
+        messages: sessionChatId && from.endsWith('@g.us') ? (activity.usersOf(getActivityStore(sessionChatId), from)[senderJid]?.count || 0) : 0,
+        isGroup: from.endsWith('@g.us'), recentReplies,
+    };
     if (apiKey) {
         try {
-            const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
             reply = await callGemini(apiKey, rest ? `ايتاشي ${rest}` : 'ايتاشي', {
-                history: mem.history,
-                systemText: aiMemory.buildSystemText(itachiCall.personalityPrompt(mood), mem),
+                history: mem.history, temperature: 1.0,
+                systemText: aiMemory.buildSystemText(itachiCall.personalityPrompt(mood, ctx), mem),
                 httpPost: opts.httpPost,
             });
         } catch { reply = ''; }
     }
-    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random);
+    if (recentReplies.includes(String(reply).trim())) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
+    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, recentReplies);
     reply = String(reply).trim().slice(0, 600);
     if (sessionChatId) {
         try {
@@ -3065,7 +3104,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','تسريع':'speed','سرعة':'speed','المتفاعلين':'interactors','متفاعلين':'interactors','بروفايل':'profile','مستواي':'profile','مستوى':'profile','إنجازات':'achievements','انجازات':'achievements','رسايلي':'mycount','رسائلي':'mycount','عشوائي':'randommember','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
     };
@@ -3081,6 +3120,8 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const groupActive = !isGroup || activeGroups.includes(from);
     const aiChats = Array.isArray(settings.aiChats) ? settings.aiChats : [];
     const aiOn = aiChats.includes(from);
+    // ⚡ جرعة التسريع: صاحبها بس ردودو 1–3 ثواني، الباقين 5–12 زي ما هم
+    const speedFast = senderSpeedActive(sessionChatId, sender, msg.key.participantAlt);
     // التأخير العشوائي + "يكتب..." + نوم الليل: بوابة واحدة تحت، بعد فحص
     // تفعيل المجموعة والحماية (lib/human-behavior.js).
 
@@ -3120,7 +3161,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const wantsStop = command === 'botstop' || (!hasPrefix && (plainWord === 'ايقاف' || plainWord === 'إيقاف'));
     if (isGroup && wantsStart) {
         if (!isOwner) return true;
-        humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping }); // التأخير على الكل، حتى المالك
+        humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping, fast: speedFast }); // التأخير على الكل، حتى المالك
         if (isWhatsAppNight(from)) return true;
         if (!activeGroups.includes(from)) { activeGroups.push(from); setSessionSetting(sessionChatId, 'activeGroups', activeGroups); }
         await sendText(sock, from, '✅ تم تفعيل البوت في هذه المجموعة.\nللإيقاف اكتب: .ايقاف', msg);
@@ -3128,7 +3169,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     }
     if (isGroup && wantsStop) {
         if (!isOwner) return true;
-        humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping }); // التأخير على الكل، حتى المالك
+        humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping, fast: speedFast }); // التأخير على الكل، حتى المالك
         if (isWhatsAppNight(from)) return true;
         const gi = activeGroups.indexOf(from);
         if (gi >= 0) { activeGroups.splice(gi, 1); setSessionSetting(sessionChatId, 'activeGroups', activeGroups); }
@@ -3136,6 +3177,33 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         return true;
     }
     if (isGroup && !groupActive) return true; // off in this group: no replies, no commands
+
+    // ── عدّ التفاعل: رسايل الناس الحقيقية في المجموعات المفعلة بس ──
+    // (نص أو وسائط؛ ما رسايل البوت ولا تفاعلات/بروتوكول ولا القديمة،
+    // والمكررة بنفس المعرّف ما تتعد مرتين). الليل وغير المفعلة رجعوا فوق.
+    if (isGroup && !isFromMe && msg.message && !human.isStaleWhatsAppMessage(msg.messageTimestamp)
+        && Object.keys(msg.message).some(k => !['protocolMessage','reactionMessage','senderKeyDistributionMessage'].includes(k))) {
+        if (activity.recordMessage(getActivityStore(sessionChatId), from, sender, msg.pushName, msg.key.id)) scheduleActivitySave(sessionChatId);
+    }
+    // ناس المجموعة الحالية: عضو حقيقي بمعرّف المنشن، مع نقاطو وعدّاد
+    // رسايلو (بنطابق LID/الرقم). بدون بيانات مجموعة: المتعقبين فيها + إنت.
+    function groupPeople() {
+        const pts = getGamePoints(sessionChatId);
+        const users = activity.usersOf(getActivityStore(sessionChatId), from);
+        const pick = (obj, ids) => ids.map(id => obj[id]).find(Boolean);
+        let rows;
+        if (meta?.participants?.length) {
+            rows = meta.participants.filter(x => !sameParticipant(x, sock.user)).map(x => {
+                const ids = [...new Set([x.id, ...collectIds(x), x.phoneNumber, x.jid].filter(Boolean))];
+                return { jid: x.id, ids };
+            });
+        } else rows = [...new Set([...Object.keys(users), sender])].map(jid => ({ jid, ids: [jid] }));
+        return rows.map(r => {
+            const e = pick(pts, r.ids) || { points: 0 };
+            const u = pick(users, r.ids) || {};
+            return { ...r, entry: e, points: Math.max(0, Math.floor(Number(e.points)) || 0), count: Math.floor(Number(u.count)) || 0, name: u.name || '' };
+        });
+    }
 
     // ── الحماية التلقائية (منع شتائم/رموز/روابط) ──
     // بتشتغل بالنهار من غير تأخير: الطرد حماية، ما رد محادثة. بالليل واتساب مفصول أصلاً.
@@ -3181,10 +3249,10 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         // التأخير العشوائي على الكل حتى المالك (2026-12-12: "انا زاتي يتاخر معاي") — صلاحيات المالك زي ما هي
         // تأخير عشوائي 5–12 ثانية، و"يكتب..." في آخره وتفضل أثناء تجهيز
         // الرد (تنزيل/بحث/ذكاء) لحدي الإرسال — الغلاف بيطفيها بعدين.
-        humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping });
+        humanState.stopTyping = await human.humanWait(sock, from, { typing: !!settings.autotyping, fast: speedFast });
     } else if (settings.autoreacts && !isFromMe && text) {
         // تفاعل بس من غير رد: نفس الانتظار العشوائي، لكن من غير "يكتب..."
-        await human.humanWait(sock, from, { typing: false });
+        await human.humanWait(sock, from, { typing: false, fast: speedFast });
     }
     if (isWhatsAppNight(from)) return true; // الليل دخل أثناء الانتظار: ما في إرسال
     if (settings.autoreacts && !isFromMe && text) {
@@ -4383,12 +4451,85 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         await sendText(sock, from, `💬 *اقتباس أنمي*\n\n"${qq.t}"\n\n— ${qq.who} (${qq.anime})`, msg);
         return true;
     }
-    // بنك النقاط — .بنك (رصيدك من إجابات الألعاب)
+    // بنك إيتاشي المزخرف — .بنك / .بنك 2: رصيدك + العندهم نقاط بمنشن
+    // حقيقي (10 في الصفحة) + المتفاعلين بأشرطة + كم نفر بالضبط.
     if (command === 'bank') {
-        const pts = getGamePoints(sessionChatId);
-        const e = pts[sender] || { points: 0 };
-        const { rank, total } = getGameRank(sessionChatId, sender);
-        await sendText(sock, from, `🏦 *بنك إيتاشي*\n\n💰 رصيدك: ${e.points} نقطة${shop.badges(e)}${rank ? `\n🏆 ترتيبك: #${rank} من ${total}` : ''}\n\n🎮 اجمع نقط أكتر بالعب: .تخمين، .تخمين_انمي، .مسابقة، .لغز، .رقم`, msg);
+        const e = getGamePoints(sessionChatId)[sender] || { points: 0 };
+        const speed = shop.speedRemainingText(e, human.nowMs());
+        const mine = `💰 رصيدك: *${e.points || 0} نقطة*${shop.badges(e)}${speed ? `\n⚡ التسريع شغال: باقي ${speed}` : ''}`;
+        if (!isGroup) {
+            const { rank, total } = getGameRank(sessionChatId, sender);
+            await sendText(sock, from, decoBox('🏦 بنك إيتاشي', `${mine}${rank ? `\n🏆 ترتيبك: #${rank} من ${total} لاعب` : ''}\n\n🎮 اجمع نقط: .تخمين .مسابقة .لغز .يومي\n🛒 المتجر: .متجر — في المجموعة .بنك بيوري الأغنياء والمتفاعلين`), msg);
+            return true;
+        }
+        const people = groupPeople();
+        const rich = people.filter(x => x.points > 0).sort((a, b) => b.points - a.points);
+        const active = people.filter(x => x.count > 0).sort((a, b) => b.count - a.count);
+        const pages = Math.max(1, Math.ceil(rich.length / 10));
+        const page = Math.min(pages, Math.max(1, parseInt(String(q).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10) || 1));
+        const shown = rich.slice((page - 1) * 10, page * 10);
+        const medals = ['🥇','🥈','🥉'];
+        const moneyLines = shown.map((x, i) => {
+            const n = (page - 1) * 10 + i;
+            return `${medals[n] || `${n + 1}.`} @${x.jid.split('@')[0]}${x.name ? ` (${x.name})` : ''}${shop.badges(x.entry)} — *${x.points} نقطة*`;
+        });
+        const topActive = page === 1 ? active.slice(0, 5) : [];
+        const activeLines = topActive.map((x, i) => `${i + 1}. @${x.jid.split('@')[0]}${x.name ? ` (${x.name})` : ''} — ${x.count} رسالة\n   ${activity.bar(x.count, active[0].count)}`);
+        const myRank = rich.findIndex(x => x.ids.includes(sender)) + 1;
+        const body = `${mine}${myRank ? `\n🏆 ترتيبك في المجموعة: #${myRank}` : ''}\n👥 الأعضاء: ${people.length} نفر (بدون البوت) | 💰 عندهم نقاط: ${rich.length} | 🔥 متفاعلين: ${active.length}\n\n✦ *أصحاب الأموال*${pages > 1 ? ` — صفحة ${page}/${pages}` : ''} ✦\n${moneyLines.length ? moneyLines.join('\n') : 'لسه ما في زول عندو نقاط — العبوا .تخمين!'}${page < pages ? `\nالباقين: .بنك ${page + 1}` : ''}${topActive.length ? `\n\n✦ *المتفاعلين* ✦\n${activeLines.join('\n')}\nالكل: .المتفاعلين` : page === 1 ? '\n\n🔥 المتفاعلين بيظهروا هنا بعد ما تتعد رسايلكم' : ''}`;
+        await sock.sendMessage(from, { text: decoBox('🏦 بنك إيتاشي', body) + CONFIG.BOT_FOOTER, mentions: [...new Set([...shown, ...topActive].map(x => x.jid))] }, { quoted: msg });
+        return true;
+    }
+    // المتفاعلين — .المتفاعلين: أعلى 10 رسايل في المجموعة بأشرطة ومنشن
+    if (command === 'interactors') {
+        if (!isGroup) { await sendText(sock, from, '🔥 المتفاعلين في المجموعات المفعلة — جرّب .المتفاعلين هناك', msg); return true; }
+        const people = groupPeople();
+        const active = people.filter(x => x.count > 0).sort((a, b) => b.count - a.count);
+        if (!active.length) { await sendText(sock, from, decoBox('🔥 المتفاعلين', 'لسه ما اتعدت رسايل — العدّ بيبدأ من هسه في المجموعة المفعلة'), msg); return true; }
+        const shown = active.slice(0, 10);
+        const lines = shown.map((x, i) => `${i + 1}. @${x.jid.split('@')[0]}${x.name ? ` (${x.name})` : ''} — *${x.count} رسالة*\n   ${activity.bar(x.count, active[0].count)}`);
+        const totalMsgs = active.reduce((a, x) => a + x.count, 0);
+        await sock.sendMessage(from, { text: decoBox('🔥 المتفاعلين', `👥 ${active.length} متفاعل من ${people.length} نفر — مجموع الرسايل المتعدة: ${totalMsgs}\n\n${lines.join('\n')}`) + CONFIG.BOT_FOOTER, mentions: shown.map(x => x.jid) }, { quoted: msg });
+        return true;
+    }
+    // بروفايل ومستوى — .بروفايل أو .بروفايل @زول (خبرة من الرسايل + بنك + إنجازات)
+    if (command === 'profile' || command === 'achievements' || command === 'mycount') {
+        let target = sender, person = null;
+        if (isGroup) {
+            const people = groupPeople();
+            const wanted = command === 'profile' ? resolveGroupTarget(msg, q, from, sessionChatId, allJids) : null;
+            person = people.find(x => wanted && (x.ids.includes(wanted) || sameParticipant(x.jid, wanted)))
+                || people.find(x => x.ids.includes(sender)) || { jid: sender, ids: [sender], entry: getPlayerEntry(sessionChatId, sender), points: 0, count: 0, name: '' };
+            target = person.jid;
+        }
+        const e = person ? person.entry : (getGamePoints(sessionChatId)[sender] || { points: 0 });
+        const msgs = person ? person.count : totalTrackedMessages(sessionChatId, [sender]);
+        const now = human.nowMs();
+        if (command === 'mycount') {
+            if (!isGroup) { await sendText(sock, from, `💬 رسايلك المتعدة في المجموعات: *${msgs} رسالة*`, msg); return true; }
+            const active = groupPeople().filter(x => x.count > 0).sort((a, b) => b.count - a.count);
+            const rank = active.findIndex(x => x.ids.includes(sender)) + 1;
+            await sendText(sock, from, decoBox('💬 رسايلي', `رسايلك هنا: *${msgs} رسالة*${rank ? `\n🔥 ترتيب تفاعلك: #${rank} من ${active.length}` : ''}\n👥 مجموع رسايل المجموعة المتعدة: ${active.reduce((a, x) => a + x.count, 0)}`), msg);
+            return true;
+        }
+        const ach = activity.achievementsOf(e, msgs, now);
+        if (command === 'achievements') {
+            await sendText(sock, from, decoBox('🏅 إنجازاتك', `${ach.filter(a => a.done).length}/${ach.length} مفتوحة\n\n${ach.map(a => `${a.done ? '✅' : '🔒'} ${a.emoji} *${a.name}* — ${a.desc}`).join('\n')}`), msg);
+            return true;
+        }
+        const lv = activity.levelInfo(msgs);
+        const speed = shop.speedRemainingText(e, now);
+        const body = `@${target.split('@')[0]}${person?.name ? ` (${person.name})` : ''}${shop.badges(e)}\n⭐ المستوى *${lv.level}* — ${lv.title}\n   ${activity.bar(lv.intoLevel || 1, lv.levelSpan)} ${lv.xp} خبرة (باقي ${lv.toNext} للمستوى الجاي)\n💬 الرسايل: ${msgs}${isGroup ? ' هنا' : ' في المجموعات'}\n💰 البنك: ${e.points || 0} نقطة\n🏅 الإنجازات: ${ach.filter(a => a.done).length}/${ach.length} (.إنجازات)${speed ? `\n⚡ التسريع شغال: باقي ${speed}` : ''}${e.dailyStreak ? `\n🔥 سلسلة اليومي: ${e.dailyStreak} يوم` : ''}`;
+        await sock.sendMessage(from, { text: decoBox('🥷 بروفايل شينوبي', body) + CONFIG.BOT_FOOTER, mentions: [target] }, { quoted: msg });
+        return true;
+    }
+    // عضو عشوائي — .عشوائي: بيختار نفر من المجموعة ويمنشنو
+    if (command === 'randommember') {
+        if (!isGroup) { await sendText(sock, from, '🎲 العشوائي في المجموعات بس', msg); return true; }
+        const people = groupPeople();
+        if (!people.length) { await sendText(sock, from, '🎲 ما لقيت أعضاء هسه', msg); return true; }
+        const x = people[Math.min(people.length - 1, Math.floor(Math.random() * people.length))];
+        await sock.sendMessage(from, { text: `🎲 الاختيار وقع على @${x.jid.split('@')[0]}${x.name ? ` (${x.name})` : ''} 😎` + CONFIG.BOT_FOOTER, mentions: [x.jid] }, { quoted: msg });
         return true;
     }
     // متجر إيتاشي — .متجر / .اشتري <رقم|اسم> / .حقيبتي / .تلميح / .افتح (بنقاط البنك نفسها)
@@ -4397,7 +4538,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         return true;
     }
     if (command === 'bag') {
-        await sendText(sock, from, shop.bagText(getPlayerEntry(sessionChatId, sender)), msg);
+        await sendText(sock, from, shop.bagText(getPlayerEntry(sessionChatId, sender), human.nowMs()), msg);
         return true;
     }
     if (command === 'buy') {
@@ -4427,6 +4568,25 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         if (!r) { await sendText(sock, from, '❌ ما عندك صندوق حظ. اشتريهو من .متجر بـ 25 نقطة: .اشتري 4', msg); return true; }
         saveGamePoints(sessionChatId);
         await sendText(sock, from, r.type === 'hint' ? '🎁 فتحت الصندوق... لقيت 💡 *تلميح*! استعملو بـ .تلميح في لعبة شغالة' : `🎁 فتحت الصندوق... لقيت 💰 *${r.points} نقطة*!\nرصيدك هسه: ${r.balance} نقطة`, msg);
+        return true;
+    }
+    // جرعة التسريع — .تسريع / .تسريع 1 / .تسريع 2 (في المتجر #20 و#21)
+    if (command === 'speed') {
+        const e = getPlayerEntry(sessionChatId, sender);
+        const now = human.nowMs();
+        const arg = String(q).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+        const hours = /2|ساعتين/.test(arg) ? 2 : /1|ساعة/.test(arg) ? 1 : null;
+        if (arg && !hours) { await sendText(sock, from, '⚡ الجرعات ساعة أو ساعتين بس: .تسريع 1 أو .تسريع 2', msg); return true; }
+        const r = shop.activateSpeed(e, hours, { now });
+        if (r.ok) {
+            saveGamePoints(sessionChatId);
+            await sendText(sock, from, `⚡ شربت جرعة التسريع! البوت حيرد ليك في 1–3 ثواني — باقي ليك ${shop.speedRemainingText(e, now)}\n(التنزيل والذكاء ممكن ياخدوا وقت تجهيز زيادة فوقها)`, msg);
+        } else if (r.reason === 'cap') {
+            await sendText(sock, from, `⚡ تسريعك شغال وباقي ${shop.speedRemainingText(e, now)} — الحد 4 ساعات، ما ضيّعت جرعتك`, msg);
+        } else {
+            const left = shop.speedRemainingText(e, now);
+            await sendText(sock, from, `${left ? `⚡ تسريعك شغال: باقي ${left}\n` : ''}❌ ما عندك جرعة تسريع${hours ? ` ${hours === 1 ? 'ساعة' : 'ساعتين'}` : ''} — في .متجر 3: ساعة بـ 60 (.اشتري 20) وساعتين بـ 100 (.اشتري 21)`, msg);
+        }
         return true;
     }
     // ── مكاسب الاقتصاد: .يومي .اشتغل .اصطاد .تعدين + أشياء المتجر الجديدة ──
@@ -4883,6 +5043,13 @@ async function handleWallpaper(sock, from, msg, q) {
             return true;
         }
     }
+    // أمر مكتوب غلط وقريب من أمر حقيقي؟ اقترح الصح بدل السكوت
+    if (hasPrefix && command && command.length >= 3) {
+        const names = [...new Set([...Object.keys(ARABIC_COMMANDS), ...MENU_SECTIONS.flatMap(([, c]) => c)])];
+        let best = null, bestD = 3;
+        for (const n of names) { const d = levenshtein(command, n.toLowerCase()); if (d < bestD) { bestD = d; best = n; } }
+        if (best && bestD <= 2) { await sendText(sock, from, `🤔 ما في أمر اسمو كده — قصدك *.${best}*؟\nالقائمة كلها: .القائمة`, msg); return true; }
+    }
     return false; // not handled
 }
 
@@ -4942,6 +5109,7 @@ module.exports = {
     human,
     // للاختبارات: المتجر + نداء إيتاشي بدون بادئة
     shop,
+    activity,
     itachiCall,
     handleItachiCall,
     hintForGame,
