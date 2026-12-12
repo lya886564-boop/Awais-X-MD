@@ -27,6 +27,7 @@ const ramadan = require('./lib/ramadan');
 const aiMemory = require('./lib/ai-memory');
 const human = require('./lib/human-behavior');
 const shop = require('./lib/shop');
+const economy = require('./lib/economy-identity');
 const activity = require('./lib/activity');
 const itachiCall = require('./lib/itachi-call');
 const groupLinks = require('./lib/group-links');
@@ -2237,26 +2238,28 @@ function awardGamePoints(chatId, sender, amount) {
 }
 // مضاعف المتجر: لو عند اللاعب ✨، إجابتو الصح الجاية نقاطها ×2 والمضاعف بيستهلك
 function awardGamePointsDetailed(chatId, sender, amount) {
-    const pts = getGamePoints(chatId);
-    const e = shop.ensureEntry(pts[sender] || (pts[sender] = { points: 0 }));
+    const e = getPlayerEntry(chatId, sender);
     const doubled = amount > 0 && shop.consume(e, 'double');
     const gained = doubled ? amount * 2 : amount;
     e.points += gained;
     saveGamePoints(chatId);
     return { balance: e.points, gained, doubled };
 }
+// سجل الشخص القانوني الواحد (lib/economy-identity.js): sender ممكن
+// يكون معرّفاً خاماً أو كل معرّفاته المرتبطة (LID + رقم). المنقسم
+// قبل الإصلاح بيندمج هنا أول ما يظهر الربط، وبيتحفظ طوالي.
 function getPlayerEntry(chatId, sender) {
-    const pts = getGamePoints(chatId);
-    return shop.ensureEntry(pts[sender] || (pts[sender] = { points: 0 }));
+    const r = economy.resolveEntry(getGamePoints(chatId), sender);
+    if (!r) return shop.ensureEntry({ points: 0 }); // معرّف ما شخص: لا سجل
+    if (r.changed && !r.created) saveGamePoints(chatId);
+    return r.entry;
 }
-// جرعة تسريع صاحب الرسالة شغالة؟ بنشوف معرّفو والبديل (LID/رقم) عشان
-// الشراء في الخاص يشتغل في المجموعة والعكس. قراءة بس — ما بنعمل سجل جديد.
+// جرعة تسريع صاحب الرسالة شغالة؟ نفس السجل القانوني بكل معرّفاته
+// (والربط المحفوظ جواه)، فالشراء في الخاص يشتغل في المجموعة والعكس.
+// قراءة بس — ما بنعمل سجل جديد ولا بنعدّل مجموعة غير مفعلة.
 function senderSpeedActive(chatId, sender, alt) {
-    const pts = getGamePoints(chatId);
-    const raw = [sender, ...(Array.isArray(alt) ? alt : [alt])].filter(Boolean);
-    const ids = new Set();
-    for (const id of raw) { ids.add(id); ids.add(lunaStore.normId(id)); const n=lunaStore.normId(id); if (n.endsWith('@c.us')) ids.add(n.replace('@c.us','@s.whatsapp.net')); if (n.endsWith('@s.whatsapp.net')) ids.add(n.replace('@s.whatsapp.net','@c.us')); }
-    return [...ids].some(id => shop.speedRemainingMs(pts[id], human.nowMs()) > 0);
+    const r = economy.peekEntry(getGamePoints(chatId), [sender, ...(Array.isArray(alt) ? alt : [alt])]);
+    return !!r && shop.speedRemainingMs(r.entry, human.nowMs()) > 0;
 }
 // تلميح المتجر (.تلميح): تلميح حقيقي من حالة اللعبة الشغالة، بدون كشف الإجابة
 function hintForGame(game) {
@@ -2279,8 +2282,10 @@ function hintForGame(game) {
 }
 function getGameRank(chatId, sender) {
     const pts = getGamePoints(chatId);
-    const sorted = Object.entries(pts).sort((a, b) => b[1].points - a[1].points);
-    const idx = sorted.findIndex(([jid]) => jid === sender);
+    const mine = economy.resolveEntry(pts, sender, { create: false });
+    if (mine && mine.changed) saveGamePoints(chatId);
+    const sorted = Object.entries(pts).sort((a, b) => (b[1].points || 0) - (a[1].points || 0));
+    const idx = mine ? sorted.findIndex(([jid]) => jid === mine.key) : -1;
     return { rank: idx >= 0 ? idx + 1 : 0, total: sorted.length };
 }
 // متفاعلي المجموعات: عدّاد رسايل في إعدادات الجلسة، والحفظ مؤجل
@@ -2298,10 +2303,13 @@ function scheduleActivitySave(chatId) {
     activitySaveTimers.set(chatId, t);
 }
 function totalTrackedMessages(chatId, ids) {
+    // عدّادات نفس الشخص بصيغ معرّف مختلفة بتتجمع، ما أول واحدة بس
+    const want = new Set(economy.idsOf(ids));
     let total = 0;
     for (const g of Object.values(getActivityStore(chatId))) {
-        const u = ids.map(id => (g.users || {})[id]).find(Boolean);
-        if (u) total += Math.floor(Number(u.count)) || 0;
+        for (const [jid, u] of Object.entries(g.users || {})) {
+            if (want.has(economy.normId(jid))) total += Math.floor(Number(u.count)) || 0;
+        }
     }
     return total;
 }
@@ -3221,7 +3229,10 @@ async function startLunaGame(sock, from, msg, kind, opts) {
 }
 
 // Returns true when the guess was correct (round ended with a winner).
-async function checkGameGuess(sock, from, msg, sender, senderN, rawText, sessionChatId) {
+async function checkGameGuess(sock, from, msg, sender, senderN, rawText, sessionChatId, econ) {
+    // نقاط اللعبة وبعثاتها للسجل القانوني؛ المنشن بيبقى sender الخام
+    const econIds = (econ && econ.ids && econ.ids.length) ? econ.ids : economy.messageIds(from, msg, sender);
+    const econKey = (econ && econ.key) || economy.canonical(econIds) || sender;
     const game = activeGames.get(from);
     if (!game) return false;
     const guess = normalizeAnswer(rawText);
@@ -3232,7 +3243,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         const q = game.questions[game.idx];
         if (!q) return false;
         if (!claimQuizAttempt(game, from, msg, sender)) return false; // جاوب قبل كده في السؤال ده: تجاهل كامل
-        maxRecord(sessionChatId, sender, 'quiz');
+        maxRecord(sessionChatId, econKey, 'quiz');
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         let ok = false;
         if (guess.length === 1 && letterMap[guess] !== undefined) ok = letterMap[guess] === q.correctIdx;
@@ -3241,7 +3252,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         game.advancing = true;
         game.questionOpen = false;
         game.scores[sender] = (game.scores[sender] || 0) + 1;
-        const aw = awardGamePointsDetailed(sessionChatId, sender, 5); const bank = aw.balance;
+        const aw = awardGamePointsDetailed(sessionChatId, econIds, 5); const bank = aw.balance;
         await react(sock, msg, '✅');
         try {
             await sock.sendMessage(from, {
@@ -3254,7 +3265,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
     }
     if (game.type === 'quiz' && !isQuizQuestionOpen(game)) return false;
     if (game.type === 'quiz' && !claimQuizAttempt(game, from, msg, sender)) return false; // محاولة واحدة لكل شخص
-    if (game.type === 'quiz') maxRecord(sessionChatId, sender, 'quiz');
+    if (game.type === 'quiz') maxRecord(sessionChatId, econKey, 'quiz');
     let correct = false;
     if (game.type === 'guess' || game.type === 'anime') {
         correct = fuzzyMatch(guess, game.accepted);
@@ -3308,7 +3319,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         game.advancing = true;
         game.questionOpen = false;
         if (game.timer) { clearTimeout(game.timer); game.timer = null; }
-        const aw = awardGamePointsDetailed(sessionChatId, sender, 10); const bank = aw.balance;
+        const aw = awardGamePointsDetailed(sessionChatId, econIds, 10); const bank = aw.balance;
         await react(sock, msg, '✅');
         await sock.sendMessage(from, {
             text: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالإجابة: *${game.answer}*\n💰 +${aw.gained} نقاط${aw.doubled ? ' ✨ (مضاعفة!)' : ''} — رصيدك في البنك: ${bank} نقطة\n\n🔜 السؤال الجاي...`,
@@ -3323,7 +3334,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         game.advancing = true;
         if (game.timer) { clearTimeout(game.timer); game.timer = null; }
         const pts = game.type === 'anime' ? 15 : game.mode === 'hard' ? 20 : game.mode === 'eyes' ? 15 : 10;
-        const aw = awardGamePointsDetailed(sessionChatId, sender, pts); const bank = aw.balance;
+        const aw = awardGamePointsDetailed(sessionChatId, econIds, pts); const bank = aw.balance;
         await react(sock, msg, '✅');
         const parts = guessAnswerParts(game);
         const lbl = game.type === 'anime' ? 'الأنمي' : 'الشخصية';
@@ -3340,7 +3351,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         return true;
     }
     endGame(from);
-    const aw = awardGamePointsDetailed(sessionChatId, sender, game.type === 'lunaGame' ? (game.points || 25) : 10); const bank = aw.balance;
+    const aw = awardGamePointsDetailed(sessionChatId, econIds, game.type === 'lunaGame' ? (game.points || 25) : 10); const bank = aw.balance;
     await react(sock, msg, '✅');
     await sock.sendMessage(from, {
         text: `🎉 كفو يا @${senderN}! جاوبت صح ✅\nالإجابة: *${game.answer}*\n💰 +${aw.gained} نقاط${aw.doubled ? ' ✨ (مضاعفة!)' : ''} — رصيدك في البنك: ${bank} نقطة`,
@@ -3817,6 +3828,10 @@ const MAX_ALIASES = {
 
 async function handleMaxCommand(c) {
     const { sock, from, msg, sessionChatId: S, sender, isOwner, isGroup, botAdmin, meta, q } = c;
+    // الشخصي والاقتصاد (ملاحظات/مهام/ميزانية/بعثات/حيوان/RPG/بنك)
+    // بالمفتاح القانوني؛ ألعاب المحادثة والغياب والإدارة بـsender الخام
+    const econKey = c.econKey || sender;
+    const econIds = (c.econIds && c.econIds.length) ? c.econIds : sender;
     const cmd = MAX_ALIASES[c.rawCommand] || c.rawCommand;
     const say = (t, o) => sendText(sock, from, t, msg, o);
     const isDM = /@(s\.whatsapp\.net|lid)$/.test(from);
@@ -3892,31 +3907,31 @@ async function handleMaxCommand(c) {
     // ── شخصي (خاص بس: ملاحظات وميزانية ما بتتعرض في مجموعة) ──
     if (['ملاحظة', 'ملاحظاتي', 'حذف_ملاحظة', 'مهمة', 'مهامي', 'تمت', 'حذف_مهمة', 'دخل', 'صرف', 'ميزانيتي'].includes(cmd)) {
         if (await dmOnly()) return true;
-        if (cmd === 'ملاحظة') return result(maxBot.addNote(S, sender, q));
-        if (cmd === 'ملاحظاتي') return result(maxBot.listNotes(S, sender));
-        if (cmd === 'حذف_ملاحظة') return result(maxBot.deleteNote(S, sender, q.trim()));
-        if (cmd === 'مهمة') return result(maxBot.addTask(S, sender, q));
-        if (cmd === 'مهامي') return result(maxBot.listTasks(S, sender));
-        if (cmd === 'تمت') return result(maxBot.doneTask(S, sender, q.trim()));
-        if (cmd === 'حذف_مهمة') return result(maxBot.deleteTask(S, sender, q.trim()));
-        if (cmd === 'ميزانيتي') return result(maxBot.budgetSummary(S, sender));
+        if (cmd === 'ملاحظة') return result(maxBot.addNote(S, econKey, q));
+        if (cmd === 'ملاحظاتي') return result(maxBot.listNotes(S, econKey));
+        if (cmd === 'حذف_ملاحظة') return result(maxBot.deleteNote(S, econKey, q.trim()));
+        if (cmd === 'مهمة') return result(maxBot.addTask(S, econKey, q));
+        if (cmd === 'مهامي') return result(maxBot.listTasks(S, econKey));
+        if (cmd === 'تمت') return result(maxBot.doneTask(S, econKey, q.trim()));
+        if (cmd === 'حذف_مهمة') return result(maxBot.deleteTask(S, econKey, q.trim()));
+        if (cmd === 'ميزانيتي') return result(maxBot.budgetSummary(S, econKey));
         const m = String(q || '').trim().match(/^([\d.,]+)\s*(.*)$/);
         if (!m) { await say('❌ مثال: .دخل 5000 راتب — .صرف 300 أكل'); return true; }
-        return result(maxBot.budgetAdd(S, sender, cmd === 'دخل' ? 'income' : 'expense', Number(m[1].replace(/,/g, '')), m[2] || undefined));
+        return result(maxBot.budgetAdd(S, econKey, cmd === 'دخل' ? 'income' : 'expense', Number(m[1].replace(/,/g, '')), m[2] || undefined));
     }
 
     // ── ألعاب ماكس وبعثات وحيوان وRPG ──
     if (cmd === 'اكس_او') {
         const t = /^(بوت|bot)?$/.test(String(q || '').trim()) ? { jid: null } : maxTarget(msg, q);
         const r = maxBot.startTicTacToe(S, from, t.jid ? { playerX: sender, playerO: t.jid } : { playerX: sender, vsBot: true });
-        if (r.ok) maxRecord(S, sender, 'game');
+        if (r.ok) maxRecord(S, econKey, 'game');
         await say(r.text + (r.ok ? '\nالحركة: .حركة 5' : '')); return true;
     }
     if (cmd === 'حركة') return result(maxBot.moveTicTacToe(S, from, sender, Number(String(q).trim())));
     if (cmd === 'الغاء_اكس') return result(maxBot.cancelTicTacToe(S, from, { isOwner, by: sender, userId: sender }));
     if (cmd === 'مشنقة') {
         const r = maxBot.startHangman(S, from, {});
-        if (r.ok) maxRecord(S, sender, 'game');
+        if (r.ok) maxRecord(S, econKey, 'game');
         await say(r.text + (r.ok ? '\nالتخمين: .حرف س' : '')); return true;
     }
     if (cmd === 'حرف') return result(maxBot.guessHangman(S, from, sender, q));
@@ -3924,31 +3939,31 @@ async function handleMaxCommand(c) {
         if (isGroup && !admin && !sudo) { await say('🔒 إلغاء لعبة المجموعة للمشرفين أو المالك.'); return true; }
         return result(maxBot.cancelHangman(S, from, { isOwner, by: sender, userId: sender }));
     }
-    if (cmd === 'بعثات') { maxFlushMessages(); const r = maxBot.missionsStatus(S, sender); await say(r.text + '\nالمكافأة: .مكافأة_البعثات'); return true; }
+    if (cmd === 'بعثات') { maxFlushMessages(); const r = maxBot.missionsStatus(S, econKey); await say(r.text + '\nالمكافأة: .مكافأة_البعثات'); return true; }
     if (cmd === 'مكافأة_البعثات') { maxFlushMessages();
-        const r = maxBot.claimReadyMissions(S, sender);
-        if (r.total > 0) { const e = getPlayerEntry(S, sender); e.points = (e.points || 0) + r.total; saveGamePoints(S); await say(`${r.text}\nرصيد البنك: ${e.points} نقطة`); }
+        const r = maxBot.claimReadyMissions(S, econKey);
+        if (r.total > 0) { const e = getPlayerEntry(S, econIds); e.points = (e.points || 0) + r.total; saveGamePoints(S); await say(`${r.text}\nرصيد البنك: ${e.points} نقطة`); }
         else await say(r.text);
         return true;
     }
     if (cmd === 'تبني') {
         const parts = String(q || '').trim().split(/\s+/).filter(Boolean);
         if (!parts.length) { await say('❌ مثال: .تبني لولو قطة'); return true; }
-        return result(maxBot.adoptPet(S, sender, parts[0], parts.slice(1).join(' ') || undefined));
+        return result(maxBot.adoptPet(S, econKey, parts[0], parts.slice(1).join(' ') || undefined));
     }
-    if (cmd === 'حيواني') return result(maxBot.petStatus(S, sender));
+    if (cmd === 'حيواني') return result(maxBot.petStatus(S, econKey));
     if (cmd === 'اطعم' || cmd === 'لعب_حيوان') {
-        const r = cmd === 'اطعم' ? maxBot.feedPet(S, sender) : maxBot.playPet(S, sender);
-        if (r.ok) maxRecord(S, sender, 'pet');
+        const r = cmd === 'اطعم' ? maxBot.feedPet(S, econKey) : maxBot.playPet(S, econKey);
+        if (r.ok) maxRecord(S, econKey, 'pet');
         return result(r);
     }
     if (cmd === 'rpg') {
         const sub = String(q || '').trim();
-        const acts = { 'استكشف': () => maxBot.rpgExplore(S, sender), 'قاتل': () => maxBot.rpgFight(S, sender), 'اجمع': () => maxBot.rpgGather(S, sender), 'تعالج': () => maxBot.rpgHeal(S, sender) };
-        if (!sub) { const r = maxBot.rpgProfile(S, sender); await say(r.text + '\n.rpg استكشف / قاتل / اجمع / تعالج'); return true; }
+        const acts = { 'استكشف': () => maxBot.rpgExplore(S, econKey), 'قاتل': () => maxBot.rpgFight(S, econKey), 'اجمع': () => maxBot.rpgGather(S, econKey), 'تعالج': () => maxBot.rpgHeal(S, econKey) };
+        if (!sub) { const r = maxBot.rpgProfile(S, econKey); await say(r.text + '\n.rpg استكشف / قاتل / اجمع / تعالج'); return true; }
         if (!acts[sub]) { await say('❌ .rpg استكشف / قاتل / اجمع / تعالج'); return true; }
         const r = acts[sub]();
-        if (r.ok && sub !== 'تعالج') maxRecord(S, sender, 'rpg');
+        if (r.ok && sub !== 'تعالج') maxRecord(S, econKey, 'rpg');
         return result(r);
     }
 
@@ -4276,8 +4291,31 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const groupActive = !isGroup || activeGroups.includes(from);
     const aiChats = Array.isArray(settings.aiChats) ? settings.aiChats : [];
     const aiOn = aiChats.includes(from);
+    // هوية اقتصاد واحدة للمرسل: معرّفات الرسالة أولاً، وبيانات أعضاء
+    // المجموعة تحت بتكملها (LID براهو + رقمو عند المشارك). البنك والمتجر
+    // والحقيبة والجرعات والبروفايل والسرقة والبعثات كلها من هنا،
+    // والمنشن والحماية ولونا بيبقوا على sender الخام زي ما هم.
+    let econIds = economy.messageIds(from, msg, sender);
+    let econKey = economy.canonical(econIds) || sender;
+    const refreshEcon = (persist) => {
+        const r = persist ? economy.resolveEntry(getGamePoints(sessionChatId), econIds, { create: false })
+            : economy.peekEntry(getGamePoints(sessionChatId), econIds);
+        if (r) { econIds = r.ids; if (persist && r.changed) saveGamePoints(sessionChatId); }
+        if (persist) {
+            try {
+                const m = maxBot.linkUsers(sessionChatId, econIds);
+                if (m && m.ids && m.ids.some(id => !econIds.includes(id))) {
+                    econIds = economy.idsOf(econIds, m.ids);
+                    const r2 = economy.resolveEntry(getGamePoints(sessionChatId), econIds, { create: false });
+                    if (r2) { econIds = r2.ids; if (r2.changed) saveGamePoints(sessionChatId); }
+                }
+            } catch {}
+        }
+        econKey = economy.canonical(econIds) || sender;
+    };
+    refreshEcon(groupActive);
     // ⚡ جرعة التسريع: صاحبها بس ردودو 1–3 ثواني، الباقين 5–12 زي ما هم
-    const speedFast = senderSpeedActive(sessionChatId, sender, [msg.key.participantAlt, msg.key.remoteJidAlt]);
+    let speedFast = senderSpeedActive(sessionChatId, econIds);
     // التأخير العشوائي + "يكتب..." + نوم الليل: بوابة واحدة تحت، بعد فحص
     // تفعيل المجموعة والحماية (lib/human-behavior.js).
 
@@ -4304,8 +4342,13 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             }
             isAdmin = isOwner || admins.some(a => sameParticipant(a, { id: sender, participantAlt: msg.key.participantAlt }));
             allJids = meta.participants.map(p => p.id);
+            // الربط الحقيقي من بيانات المجموعة: مشاركي بالـLID ورقمو جنبو
+            // (ده بالضبط كان ناقص لما البنك قال 0 والقائمة قالت 500)
+            const me = meta.participants.find(x => sameParticipant(x, { id: sender, participantAlt: msg.key.participantAlt }));
+            if (me) econIds = economy.idsOf(econIds, me);
         } catch {}
     }
+    if (isGroup) { refreshEcon(groupActive); speedFast = senderSpeedActive(sessionChatId, econIds); }
 
     // ── GROUP STOP / START ──
     // .تفعيل (or just typing تفعيل) turns the bot ON in this group; .ايقاف turns it OFF again.
@@ -4339,7 +4382,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const isSudoUser = !isOwner && maxBot.isSudo(sessionChatId, sender);
     if (!maxBanned && !isFromMe && msg.message && !human.isStaleWhatsAppMessage(msg.messageTimestamp)
         && Object.keys(msg.message).some(k => !['protocolMessage','reactionMessage','senderKeyDistributionMessage'].includes(k))) {
-        maxRecordMessage(sessionChatId, sender, msg.key.id); // بعثة الرسائل: مجموعة مفعلة أو خاص، بلا تكرار
+        maxRecordMessage(sessionChatId, econKey, msg.key.id); // بعثة الرسائل: مجموعة مفعلة أو خاص، بلا تكرار
     }
 
     // ── عدّ التفاعل: رسايل الناس الحقيقية في المجموعات المفعلة بس ──
@@ -4350,7 +4393,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         if (isOwner) {
             // رسائل المالك ما بتتعد أبداً (برقمو أو بالـLID مع participantAlt)،
             // وعدّادو القديم بيتصفّر؛ اسم واتسابو بيفضل، ونقاطو ما بتتلمس.
-            if (activity.excludeUser(getActivityStore(sessionChatId), from, [sender, msg.key.participant, msg.key.participantAlt], msg.pushName)) scheduleActivitySave(sessionChatId);
+            if (activity.excludeUser(getActivityStore(sessionChatId), from, [sender, ...econIds], msg.pushName)) scheduleActivitySave(sessionChatId);
         } else if (activity.recordMessage(getActivityStore(sessionChatId), from, sender, msg.pushName, msg.key.id)) scheduleActivitySave(sessionChatId);
     }
     // ناس المجموعة الحالية: عضو حقيقي بمعرّف المنشن، مع نقاطو وعدّاد
@@ -4358,21 +4401,32 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     function groupPeople() {
         const pts = getGamePoints(sessionChatId);
         const users = activity.usersOf(getActivityStore(sessionChatId), from);
-        const pick = (obj, ids) => ids.map(id => obj[id]).find(Boolean);
         let rows;
         if (meta?.participants?.length) {
-            rows = meta.participants.filter(x => !sameParticipant(x, sock.user)).map(x => {
-                const ids = [...new Set([x.id, ...collectIds(x), x.phoneNumber, x.jid].filter(Boolean))];
-                return { jid: x.id, ids };
-            });
-        } else rows = [...new Set([...Object.keys(users), sender])].map(jid => ({ jid, ids: [jid] }));
-        return rows.map(r => {
-            const e = pick(pts, r.ids) || { points: 0 };
-            const u = pick(users, r.ids) || {};
+            rows = meta.participants.filter(x => !sameParticipant(x, sock.user)).map(x => ({ jid: x.id, ids: economy.idsOf(x) }));
+        } else rows = [...new Set([...Object.keys(users), sender])].map(jid => ({ jid, ids: economy.idsOf(jid === sender ? econIds : jid) }));
+        let merged = false;
+        const people = rows.map(r => {
+            // نفس السجل القانوني البيشوفو صاحبو في «رصيدك» والشراء:
+            // المنقسم بيندمج هنا ببيانات المجموعة، ما أول مفتاح يتلقى
+            const found = economy.resolveEntry(pts, r.ids, { create: false });
+            if (found && found.changed) merged = true;
+            const e = found ? found.entry : { points: 0 };
+            const ids = found ? found.ids : r.ids;
+            const want = new Set(ids);
+            let count = 0, name = '';
+            for (const [jid, u] of Object.entries(users)) {
+                if (!want.has(economy.normId(jid))) continue;
+                count += Math.floor(Number(u.count)) || 0;
+                if (u.name && (economy.normId(jid) === economy.normId(r.jid) || !name)) name = u.name;
+            }
             // المالك ما متفاعل: عدّادو القديم ما بيظهر حتى لو لسه ما اتكلم بعد التعديل
-            return { ...r, entry: e, points: Math.max(0, Math.floor(Number(e.points)) || 0), count: r.ids.some(isOwnerJid) ? 0 : Math.floor(Number(u.count)) || 0, name: u.name || '' };
+            return { ...r, ids, entry: e, points: Math.max(0, Math.floor(Number(e.points)) || 0), count: ids.some(isOwnerJid) ? 0 : count, name };
         });
+        if (merged) saveGamePoints(sessionChatId);
+        return people;
     }
+    const isMe = (x) => x.ids.some(id => econIds.includes(id));
 
     // ── الحماية التلقائية (منع شتائم/رموز/روابط) ──
     // بتشتغل بالنهار من غير تأخير: الطرد حماية، ما رد محادثة. بالليل واتساب مفصول أصلاً.
@@ -4502,7 +4556,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // وباقي الألعاب (تخمين/لغز/رقم) بتفضل على التأخير زي ما هي.
     if (!hasPrefix && !isFromMe && text && !forwardedChannel && !menuNumberReply && !groupLinksPhrase
         && !(itachiParsed && itachiParsed.rest) && !lunaAction && isQuizQuestionOpen(activeGames.get(from))) {
-        await checkGameGuess(sock, from, msg, sender, senderN, text, sessionChatId);
+        await checkGameGuess(sock, from, msg, sender, senderN, text, sessionChatId, { ids: econIds, key: econKey });
         return true;
     }
     if (replyTrigger) {
@@ -4523,7 +4577,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     if (maxDisabled) { await sendText(sock, from, '⛔ الأمر ده معطَّل حالياً من المالك.', msg); return true; }
     if (maxKeyword) { await sendText(sock, from, maxKeyword.reply, msg, { raw: true }); return true; }
     if (maxAfkJid) { const n = maxBot.afkNotice(sessionChatId, maxAfkJid); if (n) { await sendText(sock, from, n.text, msg); return true; } }
-    if (hasPrefix && await handleMaxCommand({ sock, from, msg, sessionChatId, sender, isOwner, isAdmin, isSudoUser, isGroup, botAdmin, meta, allJids, command, rawCommand, q, settings })) return true;
+    if (hasPrefix && await handleMaxCommand({ sock, from, msg, sessionChatId, sender, econIds, econKey, isOwner, isAdmin, isSudoUser, isGroup, botAdmin, meta, allJids, command, rawCommand, q, settings })) return true;
 
     if (lunaControl) {
         await sock.sendMessage(from, { text: lunaControl === 'stop' ? 'تمام، توقفت في هذه المحادثة.' : 'تمام، عدت للعمل في هذه المحادثة.' }, { quoted: msg });
@@ -4549,7 +4603,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     if (lunaHintReq) {
         const hint = hintForGame(activeGames.get(from));
         if (!hint) { await sock.sendMessage(from,{text:'لا تلميح عادلاً لهذه الجولة.'},{quoted:msg}); return true; }
-        const e=getPlayerEntry(sessionChatId,sender);
+        const e=getPlayerEntry(sessionChatId,econIds);
         if (!shop.consume(e,'hint')) { await sock.sendMessage(from,{text:'ألعب معكم، لكن التلميح ليس مجاناً: اشتر تلميحاً بـ .اشتري 1، ولن أكشف الإجابة.'},{quoted:msg}); return true; }
         saveGamePoints(sessionChatId);
         await sock.sendMessage(from,{text:`🌙 تلميح لونا العادل: ${hint}`},{quoted:msg}); return true;
@@ -4677,7 +4731,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         if (!exactOwner || !/@(s\.whatsapp\.net|lid)$/.test(from)) return true;
         const raw=String(q||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
         if (!/^\d+$/.test(raw) || Number(raw)<1 || Number(raw)>100000) { await sendText(sock,from,'اكتب عدداً صحيحاً من 1 إلى 100000.',msg); return true; }
-        const e=getPlayerEntry(sessionChatId,'249120591509@s.whatsapp.net'); e.points=(e.points||0)+Number(raw); saveGamePoints(sessionChatId);
+        const e=getPlayerEntry(sessionChatId,['249120591509@s.whatsapp.net',...econIds]); e.points=(e.points||0)+Number(raw); saveGamePoints(sessionChatId);
         await sendText(sock,from,`✅ أضفت ${Number(raw)} نقطة. رصيدك: ${e.points}`,msg); return true;
     }
     if (command === 'activities') {
@@ -5893,7 +5947,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         else if (command === 'quizround') await startQuizRoundGame(sock, from, msg);
         else if (command === 'islamicquiz') await startIslamicQuizGame(sock, from, msg);
         else await startNumberGame(sock, from, msg);
-        if (!maxHadGame && activeGames.has(from)) maxRecord(sessionChatId, sender, 'game');
+        if (!maxHadGame && activeGames.has(from)) maxRecord(sessionChatId, econKey, 'game');
         return true;
     }
     // بحث عن أنمي — .انمي ناروتو (بالعربي أو الإنجليزي)
@@ -5938,11 +5992,11 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // بنك إيتاشي المزخرف — .بنك / .بنك 2: رصيدك + العندهم نقاط بمنشن
     // حقيقي (10 في الصفحة) + المتفاعلين بأشرطة + كم نفر بالضبط.
     if (command === 'bank') {
-        const e = getGamePoints(sessionChatId)[sender] || { points: 0 };
+        const e = getPlayerEntry(sessionChatId, econIds);
         const speed = shop.speedRemainingText(e, human.nowMs());
         const mine = `💰 رصيدك: *${e.points || 0} نقطة*${shop.badges(e)}${speed ? `\n⚡ التسريع شغال: باقي ${speed}` : ''}`;
         if (!isGroup) {
-            const { rank, total } = getGameRank(sessionChatId, sender);
+            const { rank, total } = getGameRank(sessionChatId, econIds);
             await sendText(sock, from, decoBox('🏦 بنك إيتاشي', `${mine}${rank ? `\n🏆 ترتيبك: #${rank} من ${total} لاعب` : ''}\n\n🎮 اجمع نقط: .تخمين .مسابقة .لغز .يومي\n🛒 المتجر: .متجر — في المجموعة .بنك بيوري الأغنياء والمتفاعلين`), msg);
             return true;
         }
@@ -5959,7 +6013,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         });
         const topActive = page === 1 ? active.slice(0, 5) : [];
         const activeLines = topActive.map((x, i) => `${i + 1}. @${x.jid.split('@')[0]}${x.name ? ` (${x.name})` : ''} — ${x.count} رسالة\n   ${activity.bar(x.count, active[0].count)}`);
-        const myRank = rich.findIndex(x => x.ids.includes(sender)) + 1;
+        const myRank = rich.findIndex(isMe) + 1;
         const body = `${mine}${myRank ? `\n🏆 ترتيبك في المجموعة: #${myRank}` : ''}\n👥 الأعضاء: ${people.length} نفر (بدون البوت) | 💰 عندهم نقاط: ${rich.length} | 🔥 متفاعلين: ${active.length}\n\n✦ *أصحاب الأموال*${pages > 1 ? ` — صفحة ${page}/${pages}` : ''} ✦\n${moneyLines.length ? moneyLines.join('\n') : 'لسه ما في زول عندو نقاط — العبوا .تخمين!'}${page < pages ? `\nالباقين: .بنك ${page + 1}` : ''}${topActive.length ? `\n\n✦ *المتفاعلين* ✦\n${activeLines.join('\n')}\nالكل: .المتفاعلين` : page === 1 ? '\n\n🔥 المتفاعلين بيظهروا هنا بعد ما تتعد رسايلكم' : ''}`;
         await sock.sendMessage(from, { text: decoBox('🏦 بنك إيتاشي', body) + CONFIG.BOT_FOOTER, mentions: [...new Set([...shown, ...topActive].map(x => x.jid))] }, { quoted: msg });
         return true;
@@ -5982,17 +6036,17 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         if (isGroup) {
             const people = groupPeople();
             const wanted = command === 'profile' ? resolveGroupTarget(msg, q, from, sessionChatId, allJids) : null;
-            person = people.find(x => wanted && (x.ids.includes(wanted) || sameParticipant(x.jid, wanted)))
-                || people.find(x => x.ids.includes(sender)) || { jid: sender, ids: [sender], entry: getPlayerEntry(sessionChatId, sender), points: 0, count: 0, name: '' };
+            person = people.find(x => wanted && (x.ids.includes(economy.normId(wanted)) || sameParticipant(x.jid, wanted)))
+                || people.find(isMe) || { jid: sender, ids: econIds, entry: getPlayerEntry(sessionChatId, econIds), points: 0, count: 0, name: '' };
             target = person.jid;
         }
-        const e = person ? person.entry : (getGamePoints(sessionChatId)[sender] || { points: 0 });
-        const msgs = person ? person.count : (isOwner ? 0 : totalTrackedMessages(sessionChatId, [sender])); // المالك ما بيتحسب
+        const e = person ? person.entry : getPlayerEntry(sessionChatId, econIds);
+        const msgs = person ? person.count : (isOwner ? 0 : totalTrackedMessages(sessionChatId, econIds)); // المالك ما بيتحسب
         const now = human.nowMs();
         if (command === 'mycount') {
             if (!isGroup) { await sendText(sock, from, `💬 رسايلك المتعدة في المجموعات: *${msgs} رسالة*`, msg); return true; }
             const active = groupPeople().filter(x => x.count > 0).sort((a, b) => b.count - a.count);
-            const rank = active.findIndex(x => x.ids.includes(sender)) + 1;
+            const rank = active.findIndex(isMe) + 1;
             await sendText(sock, from, decoBox('💬 رسايلي', `رسايلك هنا: *${msgs} رسالة*${rank ? `\n🔥 ترتيب تفاعلك: #${rank} من ${active.length}` : ''}\n👥 مجموع رسايل المجموعة المتعدة: ${active.reduce((a, x) => a + x.count, 0)}`), msg);
             return true;
         }
@@ -6018,17 +6072,17 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     }
     // متجر إيتاشي — .متجر / .اشتري <رقم|اسم> / .حقيبتي / .تلميح / .افتح (بنقاط البنك نفسها)
     if (command === 'shop') {
-        await sendText(sock, from, shop.shopText(getPlayerEntry(sessionChatId, sender), parseInt(String(q).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10)), msg);
+        await sendText(sock, from, shop.shopText(getPlayerEntry(sessionChatId, econIds), parseInt(String(q).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10)), msg);
         return true;
     }
     if (command === 'bag') {
-        await sendText(sock, from, shop.bagText(getPlayerEntry(sessionChatId, sender), human.nowMs()), msg);
+        await sendText(sock, from, shop.bagText(getPlayerEntry(sessionChatId, econIds), human.nowMs()), msg);
         return true;
     }
     if (command === 'buy') {
         const item = shop.findItem(q);
         if (!item) { await sendText(sock, from, '❌ ما لقيت الحاجة دي في المتجر.\nشوف القائمة: .متجر\nمثال: .اشتري 1 أو .اشتري تلميح', msg); return true; }
-        const e = getPlayerEntry(sessionChatId, sender);
+        const e = getPlayerEntry(sessionChatId, econIds);
         const r = shop.buy(e, item); // متزامن: فحص وخصم وإضافة مرة واحدة
         if (r.ok) saveGamePoints(sessionChatId);
         if (!r.ok && r.reason === 'duplicate') await sendText(sock, from, `${item.emoji} عندك *${item.name}* أصلاً 😎 دي حاجة واحدة بس.`, msg);
@@ -6040,14 +6094,14 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         const game = activeGames.get(from);
         const hint = hintForGame(game);
         if (!hint) { await sendText(sock, from, 'ℹ️ ما في لعبة شغالة هسه عشان ألمّح ليك. ابدأ .تخمين أو .لغز أو .مسابقة', msg); return true; }
-        const e = getPlayerEntry(sessionChatId, sender);
+        const e = getPlayerEntry(sessionChatId, econIds);
         if (!shop.consume(e, 'hint')) { await sendText(sock, from, '❌ ما عندك تلميح. اشتريهو من .متجر بـ 30 نقطة: .اشتري 1', msg); return true; }
         saveGamePoints(sessionChatId);
         await sendText(sock, from, `💡 *تلميح:* ${hint}`, msg);
         return true;
     }
     if (command === 'openbox') {
-        const e = getPlayerEntry(sessionChatId, sender);
+        const e = getPlayerEntry(sessionChatId, econIds);
         const r = shop.openBox(e);
         if (!r) { await sendText(sock, from, '❌ ما عندك صندوق حظ. اشتريهو من .متجر بـ 25 نقطة: .اشتري 4', msg); return true; }
         saveGamePoints(sessionChatId);
@@ -6056,7 +6110,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     }
     // جرعة التسريع — .تسريع / .تسريع 1 / .تسريع 2 (في المتجر #20 و#21)
     if (command === 'speed') {
-        const e = getPlayerEntry(sessionChatId, sender);
+        const e = getPlayerEntry(sessionChatId, econIds);
         const now = human.nowMs();
         const arg = String(q).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
         const hours = /2|ساعتين/.test(arg) ? 2 : /1|ساعة/.test(arg) ? 1 : null;
@@ -6075,7 +6129,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     }
     // ── مكاسب الاقتصاد: .يومي .اشتغل .اصطاد .تعدين + أشياء المتجر الجديدة ──
     if (['daily','work','fish','mine','lottery','energy','fifty','card','cards','gift'].includes(command)) {
-        const e = getPlayerEntry(sessionChatId, sender);
+        const e = getPlayerEntry(sessionChatId, econIds);
         const now = human.nowMs();
         const waitText = u => { const m = Math.max(1, Math.ceil((u - now) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} ساعة و${m % 60} دقيقة` : `${m} دقيقة`; };
         if (command === 'daily') {
@@ -6135,8 +6189,8 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             const nums = (String(q).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).match(/\d+/g) || []).map(Number);
             const amount = nums.find(n => n > 0 && String(n) !== String(target || '').split('@')[0]);
             if (!target || !amount) { await sendText(sock, from, '❌ مثال: .هدية 50 @زول (أو رد على رسالتو)', msg); return true; }
-            if (sameParticipant(target, { id: sender, participantAlt: msg.key.participantAlt }) || sameParticipant(target, sock.user)) { await sendText(sock, from, '😂 الهدية لزول تاني يا بطل', msg); return true; }
-            const r = shop.transfer(e, getPlayerEntry(sessionChatId, target), amount);
+            if (econIds.includes(economy.normId(target)) || (part && economy.idsOf(part).some(id => econIds.includes(id))) || sameParticipant(target, sock.user)) { await sendText(sock, from, '😂 الهدية لزول تاني يا بطل', msg); return true; }
+            const r = shop.transfer(e, getPlayerEntry(sessionChatId, part ? [target, part] : target), amount);
             if (r.ok) saveGamePoints(sessionChatId);
             await sock.sendMessage(from, { text: r.ok ? `🎁 أهديت *${r.amount} نقطة* لـ @${target.split('@')[0]} ❤️\n💰 رصيدك: ${r.balance}` : `❌ نقاطك ما بتكفي — رصيدك ${r.balance}`, mentions: [target] }, { quoted: msg });
             return true;
@@ -6147,7 +6201,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     if (command === 'stealpoints') {
         let target = isGroup ? resolveGroupTarget(msg, q, from, sessionChatId, allJids) : null;
         if (!target && stealToolPhrase) {
-            const owned = shop.count(getPlayerEntry(sessionChatId, sender), 'stealtool');
+            const owned = shop.count(getPlayerEntry(sessionChatId, econIds), 'stealtool');
             await sendText(sock, from, decoBox('🥷 أداة سرقة نقاط', `عندك: *${owned}* أداة\nالسعر: 40 نقطة — للشراء: .اشتري 8 (ما بشتري ليك براي)\nالاستعمال في مجموعة مفعلة: .أداة سرقة نقاط @زول أو رد على رسالتو، أو .اسرق @زول\nمحاولة واحدة: نجاح 70%، بتاخد 10–20% بحد 75 نقطة`), msg);
             return true;
         }
@@ -6156,10 +6210,10 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         // وحّد المعرّف مع مشارك المجموعة (LID/رقم) عشان نقاطو تتلقى صح
         const part = (meta?.participants || []).find(x => sameParticipant(x, target) || sameParticipant({ id: x.phoneNumber || x.jid }, target));
         if (part) target = part.id;
-        if (sameParticipant(target, { id: sender, participantAlt: msg.key.participantAlt })) { await sendText(sock, from, '😂 تسرق نفسك؟ دي ما سرقة، دي تحويل داخلي', msg); return true; }
+        if (econIds.includes(economy.normId(target)) || (part && economy.idsOf(part).some(id => econIds.includes(id)))) { await sendText(sock, from, '😂 تسرق نفسك؟ دي ما سرقة، دي تحويل داخلي', msg); return true; }
         if (sameParticipant(target, sock.user)) { await sendText(sock, from, '👁️ إيتاشي شايفك... ما بتسرق البوت 😎', msg); return true; }
-        const thiefE = getPlayerEntry(sessionChatId, sender);
-        const targetE = getPlayerEntry(sessionChatId, target);
+        const thiefE = getPlayerEntry(sessionChatId, econIds);
+        const targetE = getPlayerEntry(sessionChatId, part ? [target, part] : target);
         const r = shop.stealPoints(thiefE, targetE, { now: human.nowMs() });
         if (r.ok) saveGamePoints(sessionChatId);
         const wait = u => { const m = Math.max(1, Math.ceil((u - human.nowMs()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} ساعة و${m % 60} دقيقة` : `${m} دقيقة`; };
@@ -6177,6 +6231,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     }
     // الأكثر تفاعلاً — .المتصدرين (أعلى 10 رصيداً)
     if (command === 'leaderboard') {
+        if (isGroup) groupPeople(); // ادمج المنقسم ببيانات المجموعة قبل الترتيب
         const pts = getGamePoints(sessionChatId);
         const sorted = Object.entries(pts).sort((a, b) => b[1].points - a[1].points).slice(0, 10);
         if (!sorted.length) { await sendText(sock, from, '🏆 لسه ما في نقط — العب .تخمين واجمع نقط!', msg); return true; }
@@ -6187,7 +6242,8 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // مسخرة خفيفة — .مسخرة (على المنشن أو على نفسك)
     if (command === 'roast') {
         const target = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0] || sender;
-        const targetEntry = getPlayerEntry(sessionChatId, target);
+        const tPart = (meta?.participants || []).find(x => sameParticipant(x, target));
+        const targetEntry = getPlayerEntry(sessionChatId, target === sender ? econIds : tPart ? [target, tPart] : target);
         if (shop.consume(targetEntry, 'shield')) {
             saveGamePoints(sessionChatId);
             await sock.sendMessage(from, { text: `🛡️ درع المسخرة صدّها! @${target.split('@')[0]} محمي المرة دي 😎`, mentions: [target] });
@@ -6517,7 +6573,7 @@ async function handleWallpaper(sock, from, msg, q) {
 
     // ── ANIME GAMES: while a round is active, plain messages are guesses (checked before the AI) ──
     if (!hasPrefix && !isFromMe && text && activeGames.has(from)) {
-        await checkGameGuess(sock, from, msg, sender, senderN, text, sessionChatId);
+        await checkGameGuess(sock, from, msg, sender, senderN, text, sessionChatId, { ids: econIds, key: econKey });
         return true;
     }
 
@@ -6606,6 +6662,7 @@ module.exports = {
     human,
     // للاختبارات: المتجر + نداء إيتاشي بدون بادئة
     shop,
+    economy,
     activity,
     itachiCall,
     handleItachiCall,
