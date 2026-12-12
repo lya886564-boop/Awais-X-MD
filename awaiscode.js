@@ -36,6 +36,7 @@ const lunaGames = require('./lib/luna-games');
 const lunaFact = require('./lib/luna-factcheck');
 const lunaSpelling = require('./lib/luna-spelling');
 const lunaPlus = require('./lib/luna-plus');
+const tempAdmin = require('./lib/temp-admin');
 const LUNA_MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 // الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
 // ماسنجر محادثاته بادئة messenger: وما بتتأثر.
@@ -222,7 +223,7 @@ const MENU_SECTIONS = [
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","رمضان","مسابقة_دينية","أذكار","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
-    ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","روابط_المجموعات","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
+    ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","روابط_المجموعات","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ادمن_مؤقت","المؤقتين","ترحيب","وداع","استفتاء","إعلان"]],
     ["مهام", ["تصويت","متابعة"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
@@ -3450,6 +3451,8 @@ async function lunaSchedulerTick(sessions, opts) {
         const settings = opts.settingsOf ? opts.settingsOf(id) : getSessionSettings(id);
         const groups = Array.isArray(settings.activeGroups) ? settings.activeGroups : [];
         let dirty = false, revived = 0;
+        // أدمن مؤقت مستحق (منه المنتهي بالليل: الفحص ده ما بيشتغل إلا صاحي ومتصل)
+        if (await tempAdmin.tickStore(sock, id, store, { now, isNight: opts.isNight })) dirty = true;
         // 1) فتح قفلها هي المنتهي، حتى لو الذاتي مقفول هسه أو بعد إعادة اتصال
         for (const [jid, g] of Object.entries(store.groups || {})) {
             if (!g.autoLockUntil || g.autoLockUntil > now) continue;
@@ -3613,7 +3616,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','أذكار':'adhkar','اذكار':'adhkar','مسابقة_دينية':'islamicquiz','مسابقة_اسلامية':'islamicquiz','اسئلة_دينية':'islamicquiz','أسئلة_دينية':'islamicquiz','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','رمضان':'ramadan','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
-        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','روابط_المجموعات':'grouplinks','مجموعاتي':'grouplinks','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
+        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','روابط_المجموعات':'grouplinks','مجموعاتي':'grouplinks','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ادمن_مؤقت':'tempadmin','أدمن_مؤقت':'tempadmin','ادمن_موقت':'tempadmin','مشرف_مؤقت':'tempadmin','المؤقتين':'tempadminlist','الموقتين':'tempadminlist','الغاء_المؤقت':'tempadmincancel','إلغاء_المؤقت':'tempadmincancel','الغاء_الموقت':'tempadmincancel','تمديد_المؤقت':'tempadminextend','تمديد_الموقت':'tempadminextend','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','تسريع':'speed','سرعة':'speed','المتفاعلين':'interactors','متفاعلين':'interactors','بروفايل':'profile','مستواي':'profile','مستوى':'profile','إنجازات':'achievements','انجازات':'achievements','رسايلي':'mycount','رسائلي':'mycount','عشوائي':'randommember','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar','فعاليات':'activities','فعالية':'activities','لونا':'lunapanel','لوحة_لونا':'lunapanel','لوحه_لونا':'lunapanel'
@@ -3795,7 +3798,10 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // حركات «لونا ...» بالكود: إدارة المالك بتشتغل حتى لو ونسة الشات
     // موقوفة (هي بتسمع مالكها)، والإيقاف العام بيقفل الكل إلا اللوحة.
     const lunaAnyParsed = (!hasPrefix && text) ? itachiCall.parseItachiCall(cmd) : null;
-    const lunaActionRaw = (lunaAnyParsed && !lunaControl) ? lunaActions.parseLunaAction(lunaAnyParsed.rest) : null;
+    const lunaTempRaw = (lunaAnyParsed && !lunaControl) ? tempAdmin.parseLunaTempAdmin(lunaAnyParsed.rest) : null;
+    const lunaTempReq = (lunaTempRaw && lunaData.globalOn
+        && (isOwner || (!isFromMe && !lunaStore.isStopped(lunaData, from)))) ? lunaTempRaw : null;
+    const lunaActionRaw = (lunaAnyParsed && !lunaControl && !lunaTempReq) ? lunaActions.parseLunaAction(lunaAnyParsed.rest) : null;
     const lunaAction = (lunaActionRaw && lunaData.globalOn
         && ((lunaActions.ADMIN_ACTIONS.has(lunaActionRaw.type) && isOwner) || (!isFromMe && !lunaStore.isStopped(lunaData, from)))) ? lunaActionRaw : null;
     // «لونا جيبي روابط المجموعات» للمالك بس (مطابقة كاملة، ما بتكسر محادثة/ألعاب)
@@ -3812,7 +3818,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const lunaContra = (global.__lunaContra && global.__lunaContra.get(msg.key.id)) || null;
     if (global.__lunaContra) global.__lunaContra.delete(msg.key.id);
     const groupLinksPhrase = (!hasPrefix && isOwner && text) ? groupLinks.parseGroupLinksPhrase(cmd) : null;
-    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger || !!lunaAction || !!lunaGameReq || !!lunaMetaReq || !!lunaEvidenceReq || !!lunaContra || !!lunaFactReq || !!lunaSearchReq || !!lunaImageEvidence || lunaHintReq
+    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger || !!lunaAction || !!lunaTempReq || !!lunaGameReq || !!lunaMetaReq || !!lunaEvidenceReq || !!lunaContra || !!lunaFactReq || !!lunaSearchReq || !!lunaImageEvidence || lunaHintReq
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
     // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
@@ -3855,6 +3861,18 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
 
     if (lunaControl) {
         await sock.sendMessage(from, { text: lunaControl === 'stop' ? 'تمام، توقفت في هذه المحادثة.' : 'تمام، عدت للعمل في هذه المحادثة.' }, { quoted: msg });
+        return true;
+    }
+
+    // أدمن لوقت معين: مالك بس، مجموعة مفعلة (غير المفعلة رجعت فوق)،
+    // ميتاداتا طازجة وترقية/تنزيل حقيقيان في lib/temp-admin.js
+    const tempAdminReq = lunaTempReq || (hasPrefix ? tempAdmin.requestForCommand(command, q) : null);
+    if (tempAdminReq) {
+        await tempAdmin.handleTempAdmin(tempAdminReq, {
+            sock, from, msg, isOwner, isGroup, store: lunaData, sessionChatId,
+            now: human.nowMs(), isOwnerJid, isBot: (id) => lunaIsBot(sock, id),
+            resolveTarget: (v) => resolveGroupTarget(msg, v, from, sessionChatId, allJids),
+        });
         return true;
     }
 
@@ -5927,7 +5945,7 @@ module.exports = {
     itachiCall,
     handleItachiCall,
     lunaStore,
-    lunaActions,
+    lunaActions, tempAdmin,
     LUNA_AUTO,
     lunaTryAutoLock, lunaAutoLockFresh, lunaScheduleUnlock, lunaFact, __setLunaSearch: (f) => { lunaSearchOverride = f; }, lunaSpelling, lunaHackerJoke, __resetLunaSearchCooldowns: () => { lunaSearchAt.clear(); lunaScareAt.clear(); }, __setLunaEditDelay: (n) => { lunaEditDelayMs = n; },
     lunaSchedulerTick,
