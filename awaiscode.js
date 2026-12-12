@@ -2440,16 +2440,49 @@ function isQuizQuestionOpen(game) {
     if (game.type === 'quiz') return !!game.answer && game.correctIdx >= 0;
     return !!game.questions?.[game.idx];
 }
-// إجابة مسابقة خطأ: تفاعل ❌ بس على رسالتها، بدون كلام وبدون لمس السؤال
-// أو الخيارات أو التايمر. نفس الرسالة لو وصلت مرتين ما بتتفاعل مرتين.
-async function reactWrongQuizAnswer(sock, msg, game) {
+// محاولة واحدة بس لكل شخص في سؤال المسابقة: اختار أ؟ خلاص، ما بيقدر
+// بعدها يختار ب/ج/د ولا يجاوب بالنص. القفل بيتسجل طوالي أول ما أول
+// إجابة توصل (قبل تأخير ❌)، وبيجمع كل معرّفات المرسل المتاحة
+// (رقم + LID + البدائل) عشان نفس الزول ما يلف بصيغة معرّف تانية.
+function quizSenderIds(from, msg, sender) {
+    const k = msg?.key || {};
+    const raw = [sender, k.participant, k.participantAlt, k.participantPn, k.participantLid];
+    // في الخاص remoteJid/remoteJidAlt هم المرسل نفسه؛ في المجموعة لأ
+    if (!String(from || '').endsWith('@g.us')) raw.push(k.remoteJid, k.remoteJidAlt);
+    const out = new Set();
+    for (const x of raw) {
+        if (!x) continue;
+        const id = String(x).trim().toLowerCase()
+            .replace(/:\d+@/, '@') // شيل رقم الجهاز
+            .replace(/@c\.us$/, '@s.whatsapp.net');
+        if (id) out.add(id);
+    }
+    return out;
+}
+function claimQuizAttempt(game, from, msg, sender) {
+    if (!game.quizAttemptIds) game.quizAttemptIds = new Set();
+    const ids = quizSenderIds(from, msg, sender);
+    const already = [...ids].some(id => game.quizAttemptIds.has(id));
+    // حتى لو محظور، بنضم معرّفاته الجديدة للقفل عشان ما يلف بيها بعدين
+    for (const id of ids) game.quizAttemptIds.add(id);
+    return !already;
+}
+// إجابة مسابقة خطأ: تفاعل ❌ واحد بس على رسالتها بعد 3 أو 4 ثواني
+// (مرة 3 ومرة 4)، بدون كلام وبدون لمس السؤال أو الخيارات أو التايمر،
+// وبدون حجز معالجة الرسايل أثناء الانتظار. لو السؤال انتهى أثناء
+// التأخير، التفاعل لسه بيصل على رسالة الخطأ نفسها (إلا لو دخل الليل).
+function reactWrongQuizAnswer(sock, from, msg, game) {
     const id = msg?.key?.id;
     if (id) {
         if (!game.wrongReactedIds) game.wrongReactedIds = new Set();
         if (game.wrongReactedIds.has(id)) return;
         game.wrongReactedIds.add(id);
     }
-    await react(sock, msg, '❌');
+    const delay = Math.random() < 0.5 ? 3000 : 4000;
+    setTimeout(() => {
+        if (isWhatsAppNight(from)) return; // الليل: واتساب مفصول أصلاً
+        react(sock, msg, '❌');
+    }, delay);
 }
 
 // أسئلة أنمي عربية جاهزة — بديل مضمون لما سؤال الإنترنت أو الترجمة ما يشتغل (المسابقة لازم تكون عربي دايماً)
@@ -2537,8 +2570,9 @@ async function askQuizQuestion(sock, from, msg) {
         game.correctIdx = sh.correctIdx;
         game.lastCorrectIdx = sh.correctIdx;
         game.wrongReactedIds = new Set();
+        game.quizAttemptIds = new Set(); // سؤال جديد = محاولة جديدة للكل
         const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
-        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
+        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية — محاولة واحدة لكل شخص\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
         // التايمر بيبدأ هسي بعد الإرسال، ما بياكله تأخير الأمر أو جلب السؤال
         game.questionOpen = true;
         game.questionEndsAt = Date.now() + QUIZ_SECONDS * 1000;
@@ -2666,6 +2700,7 @@ async function advanceQuizRound(sock, from, msg) {
     game.questionOpen = false; // ما في إجابات لحد السؤال الجاي يترسل
     game.questionEndsAt = null;
     game.wrongReactedIds = new Set();
+    game.quizAttemptIds = new Set(); // سؤال جديد = محاولة جديدة للكل
     game.idx++;
     if (game.idx >= game.questions.length) {
         const entries = Object.entries(game.scores);
@@ -2686,7 +2721,7 @@ async function advanceQuizRound(sock, from, msg) {
     const q = game.questions[game.idx];
     const optsText = q.options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
     const label = game.label || '🎌 *أسئلة أنمي*';
-    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية`, msg);
+    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية — محاولة واحدة لكل شخص`, msg);
     game.advancing = false;
     // التايمر بيبدأ هسي بعد الإرسال، ما بياكله تأخير الأمر أو جلب الأسئلة
     game.questionOpen = true;
@@ -2903,11 +2938,12 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         if (!isQuizQuestionOpen(game)) return false;
         const q = game.questions[game.idx];
         if (!q) return false;
+        if (!claimQuizAttempt(game, from, msg, sender)) return false; // جاوب قبل كده في السؤال ده: تجاهل كامل
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         let ok = false;
         if (guess.length === 1 && letterMap[guess] !== undefined) ok = letterMap[guess] === q.correctIdx;
         else ok = fuzzyMatch(guess, [q.answer]);
-        if (!ok) { await reactWrongQuizAnswer(sock, msg, game); return false; }
+        if (!ok) { reactWrongQuizAnswer(sock, from, msg, game); return false; }
         game.advancing = true;
         game.questionOpen = false;
         game.scores[sender] = (game.scores[sender] || 0) + 1;
@@ -2923,6 +2959,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         return true;
     }
     if (game.type === 'quiz' && !isQuizQuestionOpen(game)) return false;
+    if (game.type === 'quiz' && !claimQuizAttempt(game, from, msg, sender)) return false; // محاولة واحدة لكل شخص
     let correct = false;
     if (game.type === 'guess' || game.type === 'anime') {
         correct = fuzzyMatch(guess, game.accepted);
@@ -2965,7 +3002,7 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
     }
     if (!correct) {
         // خطأ في المسابقة: ❌ بس — نفس السؤال والخيارات والإجابة والتايمر ثابتين
-        if (game.type === 'quiz') await reactWrongQuizAnswer(sock, msg, game);
+        if (game.type === 'quiz') reactWrongQuizAnswer(sock, from, msg, game);
         return false;
     }
     // المسابقة مستمرة: بعد كل إجابة صحيحة يجي سؤال جديد، لحد ما يتكتب .مسابقة ايقاف
@@ -3325,7 +3362,8 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
     if (!hasPrefix && !forwardedChannel && await runAutoSafety()) return true;
     // إجابات المسابقات بخيارات سريعة: بتتفحص قبل التأخير البشري 5–12 ثانية
-    // (وحتى جرعة التسريع)، عشان ❌ على الخطأ توصل طوالي والـ20 ثانية تكون
+    // (وحتى جرعة التسريع)، عشان قفل المحاولة الواحدة يتسجل طوالي، و❌
+    // على الخطأ توصل بعد 3 أو 4 ثواني بس، والـ20 ثانية تكون
     // عادلة. الأوامر ونداء لونا بكلام ومنشورات القنوات ورقم القائمة برة،
     // وباقي الألعاب (تخمين/لغز/رقم) بتفضل على التأخير زي ما هي.
     if (!hasPrefix && !isFromMe && text && !forwardedChannel && !menuNumberReply && !groupLinksPhrase
