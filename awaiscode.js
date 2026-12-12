@@ -2818,8 +2818,14 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
         name: itachiCall.sanitizeWhatsAppName(msg.pushName) || itachiCall.sanitizeWhatsAppName(savedUser.name),
         // ما في عدد رسائل ولا نقاط في سياق الونسة — لونا ما بتحسب رسائل الناس
         isGroup: from.endsWith('@g.us'), recentReplies,
+        text: rest, emotion: itachiCall.emotionOf(rest),
+        dialect: opts.dialect || itachiCall.pickDialect(rest, opts.random),
     };
-    if (apiKey) {
+    // زهج حقيقي لكل محادثة+مرسل: تكرار/إغراق/إهانات. لو زهجت، رسالة
+    // إنجليزية ساخرة واحدة بس فيها "افهم"، وبعدها بترجع عربي طوالي.
+    const annoy = itachiCall.noteLunaCall({ chat: from, sender: msg.key.participantAlt || senderJid, text: rest, now: opts.now != null ? opts.now : human.nowMs() });
+    if (annoy.annoyed) reply = itachiCall.annoyedReply(annoy.reason, ctx.name, opts.random);
+    else if (apiKey) {
         try {
             reply = await callGemini(apiKey, rest ? `${called} ${rest}` : called, {
                 history: mem.history, temperature: 0.6, // إبداع عالي كان بيخترع كلمات باللهجة
@@ -2830,8 +2836,8 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     }
     const namePrefix = ctx.name ? `يا ${ctx.name}، ` : '';
     const bareRecent = recentReplies.map(r => namePrefix && r.startsWith(namePrefix) ? r.slice(namePrefix.length) : r);
-    if (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim())) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
-    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent]);
+    if (!annoy.annoyed && (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim()))) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
+    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent], { dialect: ctx.dialect });
     reply = itachiCall.addressByName(String(reply).trim().slice(0, 600), ctx.name);
     if (sessionChatId) {
         try {
