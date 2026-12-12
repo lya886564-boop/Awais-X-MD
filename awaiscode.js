@@ -2800,10 +2800,10 @@ async function fetchIslamicQuizQuestions(n) {
 
 // ── نداء لونا بدون بادئة: "لونا احبك" (و"بوت" لسه شغال) ──
 // الذكاء بشخصية لونا + سياق المحادثة لو متاح، وإلا ردود محلية حسب النية.
-// المزاج عشوائي كل مرة: خجولة / مسخرة خفيفة / واعية.
+// المزاج بيتبدل بالكود لكل محادثة+مرسل: متمسخرة غالباً، ومرة عاطفية
+// ومرة خجولة ومرة مرحة أو واثقة، بدون نفس المزاج مرتين ورا بعض.
 async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     opts = opts || {};
-    const mood = opts.mood || itachiCall.pickMood(opts.random);
     const called = opts.called || 'لونا';
     let reply = '';
     const apiKey = opts.apiKey !== undefined ? opts.apiKey : (CONFIG.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '');
@@ -2823,7 +2823,13 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     };
     // زهج حقيقي لكل محادثة+مرسل: تكرار/إغراق/إهانات. لو زهجت، رسالة
     // إنجليزية ساخرة واحدة بس فيها "افهم"، وبعدها بترجع عربي طوالي.
-    const annoy = itachiCall.noteLunaCall({ chat: from, sender: msg.key.participantAlt || senderJid, text: rest, now: opts.now != null ? opts.now : human.nowMs() });
+    const senderKey = msg.key.participantAlt || senderJid;
+    const annoy = itachiCall.noteLunaCall({ chat: from, sender: senderKey, text: rest, now: opts.now != null ? opts.now : human.nowMs() });
+    // مزاج واحد مختار بالكود للرد ده، للذكاء والاحتياطي سوا. رسالة الزهج
+    // سخرية إنجليزية واحدة، فالرد العربي البعدها ما بيكون متمسخر طوالي.
+    const mood = annoy.annoyed ? itachiCall.noteMood(from, senderKey, 'sarcastic')
+        : opts.mood ? itachiCall.noteMood(from, senderKey, opts.mood)
+        : itachiCall.selectMood({ chat: from, sender: senderKey, text: rest, emotion: ctx.emotion, random: opts.random });
     if (annoy.annoyed) reply = itachiCall.annoyedReply(annoy.reason, ctx.name, opts.random);
     else if (apiKey) {
         try {
