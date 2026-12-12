@@ -1852,6 +1852,8 @@ cleanTempFiles();
 setInterval(cleanTempFiles, 30 * 60 * 1000).unref();
 // وضع رمضان: حكمة كل ساعة + تنبيه قبل الأذان + تنبيه السحور (يعمل فقط عند تفعيله بـ .رمضان تفعيل)
 if (process.env.AWAIS_TEST_NO_BOOT !== '1') try { require('./lib/ramadan').startRamadanScheduler(() => sessions, getSessionSettings); } catch (e) { console.log('[RAMADAN] scheduler failed to start: ' + (e && e.message)); }
+// حركات لونا الذاتية: فتح قفلها المؤقت + إحياء المجموعات الساكتة نهاراً
+if (process.env.AWAIS_TEST_NO_BOOT !== '1') try { require('./awaiscode').startLunaScheduler(() => sessions); } catch (e) { console.log('[LUNA] scheduler failed to start: ' + (e && e.message)); }
 if (process.env.AWAIS_TEST_NO_BOOT === '1') {
     // automatic tests: Session class only, no boot
 } else if (MODE === 'telegram') {

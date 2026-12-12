@@ -31,6 +31,7 @@ const activity = require('./lib/activity');
 const itachiCall = require('./lib/itachi-call');
 const groupLinks = require('./lib/group-links');
 const lunaStore = require('./lib/luna-store');
+const lunaActions = require('./lib/luna-actions');
 // الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
 // ماسنجر محادثاته بادئة messenger: وما بتتأثر.
 const isWhatsAppNight = (jid) => !String(jid || '').startsWith('messenger:') && human.isNightKhartoum();
@@ -181,7 +182,7 @@ async function react(sock, msg, emoji) {
 }
 
 async function sendText(sock, from, text, msg) {
-    return sock.sendMessage(from, { text: text + CONFIG.BOT_FOOTER }, { quoted: msg });
+    return sock.sendMessage(from, { text: text + CONFIG.BOT_FOOTER }, msg ? { quoted: msg } : undefined);
 }
 
 async function sendWithTyping(sock, from, text, msg, chatId) {
@@ -1166,6 +1167,29 @@ function fmtDurationAr(ms) {
     const h = Math.round((mins / 60) * 10) / 10;
     return (h >= 3 && h <= 10) ? `${h} ساعات` : `${h} ساعة`;
 }
+// نطق نص عربي رسالة صوتية (Google TTS) — .صوت ولونا قولي بصوتك
+async function sendTts(sock, from, msg, q) {
+    try {
+        const text = q.slice(0, 600);
+        const words = text.split(/\s+/);
+        const chunks = [];
+        let cur = '';
+        for (const w of words) {
+            if ((cur + ' ' + w).trim().length > 180) { if (cur) chunks.push(cur); cur = w; }
+            else cur = (cur + ' ' + w).trim();
+        }
+        if (cur) chunks.push(cur);
+        const bufs = [];
+        for (const c of chunks) {
+            const r = await axios.get(`https://translate.googleapis.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(c)}&tl=ar&client=tw-ob`, { ...AX, responseType: 'arraybuffer', timeout: 15000 });
+            const b = Buffer.from(r.data);
+            if (b.length > 1000) bufs.push(b);
+        }
+        if (!bufs.length) throw new Error('no audio');
+        await sock.sendMessage(from, { audio: Buffer.concat(bufs), mimetype: 'audio/mpeg', ptt: true }, { quoted: msg });
+    } catch { await sendText(sock, from, '❌ ما قدرت أنطق النص هسه، جرب تاني بعد شوية', msg); }
+}
+
 async function handleRemind(sock, from, msg, q) {
     const args = (q || '').trim().split(/\s+/).filter(Boolean);
     const list = reminders.get(from) || [];
@@ -2626,12 +2650,13 @@ const RIDDLES = [
     { q: 'ما هو الشيء الذي يمشي بلا قدمين ويدخل الأذن؟', a: ['الصوت'] },
 ];
 
-async function startRiddleGame(sock, from, msg) {
+async function startRiddleGame(sock, from, msg, opts) {
+    const seconds = (opts && opts.seconds) || 60;
     if (activeGames.has(from)) {
         await sendText(sock, from, '⏳ في لعبة شغالة هسه في المحادثة دي! جاوب على التحدي الحالي، أو اكتب .لغز ايقاف عشان توقفها', msg);
         return;
     }
-    await react(sock, msg, '🧩');
+    if (msg) await react(sock, msg, '🧩');
     const item = RIDDLES[Math.floor(Math.random() * RIDDLES.length)];
     const accepted = item.a.map(normalizeAnswer);
     const game = { type: 'riddle', answer: item.a[0], accepted, timer: null, startedAt: Date.now() };
@@ -2642,9 +2667,9 @@ async function startRiddleGame(sock, from, msg) {
         try {
             await sock.sendMessage(from, { text: `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${game.answer}*\nالعب تاني: .لغز` });
         } catch {}
-    }, 60000);
+    }, seconds * 1000);
     activeGames.set(from, game);
-    await sendText(sock, from, `🧩 *لغز!*\n\n❓ ${item.q}\n\n✍️ اكتب الإجابة في رسالة عادية\n⏰ عندك 60 ثانية`, msg);
+    await sendText(sock, from, `🧩 *لغز!*\n\n❓ ${item.q}\n\n✍️ اكتب الإجابة في رسالة عادية\n⏰ عندك ${seconds >= 120 ? Math.round(seconds / 60) + ' دقائق' : seconds + ' ثانية'}`, msg);
 }
 
 async function startNumberGame(sock, from, msg) {
@@ -2955,7 +2980,12 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const userText = opts.userText || (rest ? `${called} ${rest}` : called);
     const fixed = itachiCall.deterministicReply(rest, ctx) || '';
     reply = fixed;
-    if (!reply && annoy.annoyed) reply = itachiCall.annoyedReply(annoy.reason, ctx.name, opts.random);
+    if (!reply && annoy.annoyed) {
+        reply = itachiCall.annoyedReply(annoy.reason, ctx.name, opts.random);
+        // زهجت في مجموعة وهي مشرفة؟ بتقفل الشات بنفسها 3 دقائق، في
+        // نفس رسالة الزهج الإنجليزية الواحدة، وبعدها عربي زي ما هي.
+        if (opts.autoLock && await opts.autoLock(annoy.reason)) reply += ' Chat locked for 3 minutes. Breathe.';
+    }
     else if (!reply && apiKey) {
         try {
             reply = await callGemini(apiKey, userText, {
@@ -3201,6 +3231,130 @@ async function fetchNewsBlackRate() {
     return cands[0] || null;
 }
 
+// ── حركات لونا الذاتية (2026-12-12): بتزهج فتقفل، وبتحيي الساكت ──
+// قفل مؤقت 3 دقائق عند الزهج/السبام (المالك زاتو)، بتهدئة 30 دقيقة،
+// وبتفتحو بنفسها ولو اتعاد الاتصال. إحياء: سكوت ساعتين، منشن 4 بالكتير
+// من النشطين أخيراً، سؤال/تحدي/تصويت/لغز حقيقي بالدور، وما بيتكرر إلا
+// بعد كلام بشري جديد وسكوت جديد و5 ساعات على الأقل من آخر إحياء.
+const LUNA_AUTO = { lockMs: 3 * 60000, lockCooldownMs: 30 * 60000, silenceMs: 2 * 3600000, reviveCooldownMs: 5 * 3600000, startupGraceMs: 30 * 60000, tickMs: 30000, maxMentions: 4 };
+const lunaIdsOf = (u) => (!u ? [] : typeof u === 'string' ? [u] : [u.id, u.lid, u.phoneNumber, u.jid, u.participant, u.participantAlt].filter(Boolean)).map(x => lunaStore.normId(x));
+const lunaIsBot = (sock, u) => lunaIdsOf(u).some(id => lunaIdsOf(sock && sock.user).includes(id));
+
+async function lunaTryAutoLock(sock, from, store, sessionChatId, opts) {
+    opts = opts || {};
+    const now = opts.now == null ? Date.now() : opts.now;
+    if (!String(from).endsWith('@g.us') || store.autoOn === false || !opts.botAdmin || opts.gameActive) return false;
+    if (opts.meta && opts.meta.announce) return false; // مقفول أصلاً (من أي زول): ما بتلمسو
+    const g = lunaStore.groupState(store, from);
+    if ((g.autoLockUntil || 0) > now || now - (g.lastAutoLockAt || 0) < LUNA_AUTO.lockCooldownMs) return false;
+    try { await sock.groupSettingUpdate(from, 'announcement'); } catch { return false; }
+    g.autoLockUntil = now + LUNA_AUTO.lockMs;
+    g.lastAutoLockAt = now;
+    if (sessionChatId) lunaStore.save(sessionChatId, store);
+    return true;
+}
+
+const LUNA_REVIVE_POLLS = [
+    { name: 'من الأقوى؟', values: ['إيتاشي', 'مادارا', 'ناروتو', 'ساسكي'] },
+    { name: 'أفضل وقت للأنمي؟', values: ['الليل', 'العصر', 'أي وقت'] },
+    { name: 'شاي أم قهوة؟', values: ['شاي', 'قهوة', 'عصير'] },
+    { name: 'لو صرت شينوبي، قريتك؟', values: ['كونوها', 'سونا', 'كيري', 'كومو'] },
+];
+const LUNA_REVIVE_LINES = [
+    'أين اختفيتم؟ الشات نائم وأنا مللت، ارجعوا 😏',
+    'صمت طويل، هل هربتم مني؟ عودوا، عندي كلام 🌙',
+    'أنا لونا، ولا أحب المجالس النائمة. أين أنتم؟ 😏',
+];
+
+async function lunaSchedulerTick(sessions, opts) {
+    opts = opts || {};
+    const now = opts.now == null ? Date.now() : opts.now;
+    const rnd = typeof opts.random === 'function' ? opts.random : Math.random;
+    if (opts.isNight ? opts.isNight() : human.isNightKhartoum()) return; // الليل واتساب مفصول أصلاً
+    for (const id of Object.keys(sessions || {})) {
+        const session = sessions[id];
+        const sock = session && session.sock;
+        if (!sock || !sock.user || session._connected === false) continue;
+        const store = lunaStore.load(id);
+        const settings = opts.settingsOf ? opts.settingsOf(id) : getSessionSettings(id);
+        const groups = Array.isArray(settings.activeGroups) ? settings.activeGroups : [];
+        let dirty = false, revived = 0;
+        // 1) فتح قفلها هي المنتهي، حتى لو الذاتي مقفول هسه أو بعد إعادة اتصال
+        for (const [jid, g] of Object.entries(store.groups || {})) {
+            if (!g.autoLockUntil || g.autoLockUntil > now) continue;
+            try {
+                const meta = await sock.groupMetadata(jid);
+                if (meta.announce) {
+                    await sock.groupSettingUpdate(jid, 'not_announcement');
+                    await sock.sendMessage(jid, { text: '🔓 فتحت الشات. تكلموا بهدوء، فقد هدأت 🌙' });
+                }
+                delete g.autoLockUntil; dirty = true; // ما مقفول؟ زول فتحو، نسينا
+            } catch { /* بنحاول تاني في الفحص الجاي */ }
+        }
+        // 2) إحياء الساكت، مجموعة واحدة بالكتير في الفحص الواحد
+        if (store.autoOn !== false && store.globalOn && now - (opts.startedAt || 0) >= LUNA_AUTO.startupGraceMs) {
+            for (const jid of groups) {
+                if (revived) break;
+                if (store.stoppedChats.includes(jid) || activeGames.has(jid)) continue;
+                const g = lunaStore.groupState(store, jid);
+                if (!g.lastHumanAt) { g.lastHumanAt = now; dirty = true; continue; } // أول مرة نشوفها: سماح، ما إرسال فوري
+                if (now - g.lastHumanAt < LUNA_AUTO.silenceMs) continue;
+                if ((g.lastReviveAt || 0) >= g.lastHumanAt) continue; // أحيت وما زول رد: ما بتزن إلا بعد كلام جديد
+                if (now - (g.lastReviveAt || 0) < LUNA_AUTO.reviveCooldownMs || (g.autoLockUntil || 0) > now) continue;
+                let meta;
+                try { meta = await sock.groupMetadata(jid); } catch { continue; }
+                if (meta.announce) continue; // مقفول: ما في فايدة من المنشن
+                const members = (meta.participants || []).filter(p => !lunaIsBot(sock, p));
+                if (!members.length) continue;
+                const byId = new Map();
+                for (const p of members) for (const x of lunaIdsOf(p)) byId.set(x, lunaStore.normId(p.id));
+                const chosen = [];
+                for (const r of g.recent || []) { const j = byId.get(lunaStore.normId(r)); if (j && !chosen.includes(j)) chosen.push(j); }
+                for (const p of members) { const j = lunaStore.normId(p.id); if (j && !chosen.includes(j)) chosen.push(j); }
+                const mentions = chosen.slice(0, LUNA_AUTO.maxMentions);
+                const kind = (g.reviveCount || 0) % 4;
+                g.lastReviveAt = now; g.reviveCount = (g.reviveCount || 0) + 1; dirty = true; revived++;
+                lunaStore.save(id, store); dirty = false; // حجز قبل الإرسال: ما في تكرار
+                const intro = `${mentions.map(j => '@' + j.split('@')[0]).join(' ')}\n${LUNA_REVIVE_LINES[Math.floor(rnd() * LUNA_REVIVE_LINES.length) % LUNA_REVIVE_LINES.length]}`;
+                try {
+                    if (kind === 0) await sock.sendMessage(jid, { text: `${intro}\n\n🌙 ${lunaActions.QUESTIONS[Math.floor(rnd() * lunaActions.QUESTIONS.length) % lunaActions.QUESTIONS.length]}`, mentions });
+                    else if (kind === 1) await sock.sendMessage(jid, { text: `${intro}\n\n🎯 ${lunaActions.CHALLENGES[Math.floor(rnd() * lunaActions.CHALLENGES.length) % lunaActions.CHALLENGES.length]}`, mentions });
+                    else if (kind === 2) {
+                        await sock.sendMessage(jid, { text: `${intro}\n\nصوّتوا، والحكم بعدها لي 😏`, mentions });
+                        const poll = LUNA_REVIVE_POLLS[Math.floor(rnd() * LUNA_REVIVE_POLLS.length) % LUNA_REVIVE_POLLS.length];
+                        await sock.sendMessage(jid, { poll: { name: poll.name, values: poll.values, selectableCount: 1 } });
+                    } else {
+                        await sock.sendMessage(jid, { text: `${intro}\n\nنلعب؟ لغز سريع 🧩`, mentions });
+                        await startRiddleGame(sock, jid, null, { seconds: 300 });
+                    }
+                } catch (e) { console.log('[LUNA] revive fail ' + jid + ': ' + (e && e.message)); }
+            }
+        }
+        if (dirty) lunaStore.save(id, store);
+    }
+}
+
+// مؤقّت واحد للعملية كلها (زي رمضان): الفحص بيحترم الليل والاتصال،
+// فما بيتراكم مع إعادة الاتصال ولا بيصحي واتساب.
+function startLunaScheduler(getSessions, opts) {
+    opts = opts || {};
+    const startedAt = opts.startedAt == null ? Date.now() : opts.startedAt;
+    let ticking = false;
+    const tick = async () => {
+        if (ticking) return;
+        ticking = true;
+        try { await lunaSchedulerTick(getSessions(), { startedAt }); }
+        catch (e) { console.log('[LUNA] tick error: ' + (e && e.message)); }
+        finally { ticking = false; }
+    };
+    if (!opts.manual) {
+        const t = setInterval(tick, LUNA_AUTO.tickMs);
+        if (t.unref) t.unref();
+        console.log('[LUNA] auto scheduler started (annoyed lock 3min, revive after 2h silence)');
+    }
+    return { tick, startedAt };
+}
+
 // الغلاف الخارجي: بيضمن إن "يكتب..." تتطفي (paused) بعد ما الرد يتبعت،
 // مهما كان طريق الخروج من المعالج (أمر، ذكاء، لعبة، خطأ...).
 async function handleCommands(sock, msg, sessionChatId) {
@@ -3425,9 +3579,24 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         ? lunaStore.findMessage(lunaData, from, quotedInfo.stanzaId) : null;
     if (lunaStore.isStopped(lunaData, from) && !lunaControl) itachiParsed = null;
     const lunaQuotedTrigger = !!lunaQuoted && !lunaStore.isStopped(lunaData, from) && !lunaControl;
+    // آخر كلام بشري حقيقي في المجموعة المفعلة (المالك زاتو)، عشان لونا
+    // تعرف متين الشات سكت. الحفظ مهدّى، ما مع كل رسالة.
+    if (isGroup && !isFromMe && msg.message && !human.isStaleWhatsAppMessage(msg.messageTimestamp)
+        && Object.keys(msg.message).some(k => !['protocolMessage','reactionMessage','senderKeyDistributionMessage'].includes(k))) {
+        lunaStore.noteHuman(lunaData, from, sender);
+        global.__lunaSaveAt = global.__lunaSaveAt || new Map();
+        const sk = sessionChatId + '|' + from;
+        if (Date.now() - (global.__lunaSaveAt.get(sk) || 0) > 30000) { global.__lunaSaveAt.set(sk, Date.now()); lunaStore.save(sessionChatId, lunaData); }
+    }
+    // حركات «لونا ...» بالكود: إدارة المالك بتشتغل حتى لو ونسة الشات
+    // موقوفة (هي بتسمع مالكها)، والإيقاف العام بيقفل الكل إلا اللوحة.
+    const lunaAnyParsed = (!hasPrefix && text) ? itachiCall.parseItachiCall(cmd) : null;
+    const lunaActionRaw = (lunaAnyParsed && !lunaControl) ? lunaActions.parseLunaAction(lunaAnyParsed.rest) : null;
+    const lunaAction = (lunaActionRaw && lunaData.globalOn
+        && ((lunaActions.ADMIN_ACTIONS.has(lunaActionRaw.type) && isOwner) || (!isFromMe && !lunaStore.isStopped(lunaData, from)))) ? lunaActionRaw : null;
     // «لونا جيبي روابط المجموعات» للمالك بس (مطابقة كاملة، ما بتكسر محادثة/ألعاب)
     const groupLinksPhrase = (!hasPrefix && isOwner && text) ? groupLinks.parseGroupLinksPhrase(cmd) : null;
-    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger
+    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase || !!lunaControl || lunaQuotedTrigger || !!lunaAction
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
     // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
@@ -3438,7 +3607,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // عادلة. الأوامر ونداء لونا بكلام ومنشورات القنوات ورقم القائمة برة،
     // وباقي الألعاب (تخمين/لغز/رقم) بتفضل على التأخير زي ما هي.
     if (!hasPrefix && !isFromMe && text && !forwardedChannel && !menuNumberReply && !groupLinksPhrase
-        && !(itachiParsed && itachiParsed.rest) && isQuizQuestionOpen(activeGames.get(from))) {
+        && !(itachiParsed && itachiParsed.rest) && !lunaAction && isQuizQuestionOpen(activeGames.get(from))) {
         await checkGameGuess(sock, from, msg, sender, senderN, text, sessionChatId);
         return true;
     }
@@ -3460,6 +3629,27 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     if (lunaControl) {
         await sock.sendMessage(from, { text: lunaControl === 'stop' ? 'تمام، توقفت في هذه المحادثة.' : 'تمام، عدت للعمل في هذه المحادثة.' }, { quoted: msg });
         return true;
+    }
+
+    if (lunaAction) {
+        const done = await lunaActions.runLunaAction(lunaAction, {
+            sock, from, msg, isOwner, isGroup, meta, botAdmin, sender,
+            quotedInfo, mentionedJids: quotedInfo?.mentionedJid || [],
+            isOwnerJid, isBot: (id) => lunaIsBot(sock, id),
+            resolveTarget: (v) => resolveGroupTarget(msg, v, from, sessionChatId, allJids),
+            onManualLock: () => { delete lunaStore.groupState(lunaData, from).autoLockUntil; lunaStore.save(sessionChatId, lunaData); },
+            onManualUnlock: () => { delete lunaStore.groupState(lunaData, from).autoLockUntil; lunaStore.save(sessionChatId, lunaData); },
+            tts: (t) => sendTts(sock, from, msg, t),
+            remind: (qq) => handleRemind(sock, from, msg, qq),
+            sticker: async () => {
+                const media = await getStickerMedia(sock, from, msg);
+                if (!media.buffer || media.kind === 'audio') { await sock.sendMessage(from, { text: 'رد على صورة أو فيديو وقل: لونا ستيكر' }, { quoted: msg }); return; }
+                if (media.buffer.length > 32 * 1024 * 1024) { await sock.sendMessage(from, { text: 'هذا كبير جداً، جرّب مقطعاً أقصر.' }, { quoted: msg }); return; }
+                try { await sock.sendMessage(from, { sticker: await toSticker(media.buffer, media.kind === 'video', {}) }, { quoted: msg }); }
+                catch { await sock.sendMessage(from, { text: 'فشل الملصق، جرّب صورة أخرى.' }, { quoted: msg }); }
+            },
+        });
+        if (done) return true;
     }
 
     // ── إعادة توجيه منشور قناة: تفاعل ❤️ + متابعة، بدون بادئة ──
@@ -3511,10 +3701,12 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         else if (/^اقتباس (تشغيل|شغلي)$/.test(sub)) { lunaData.quotedOn = true; done = 'اشتغل رد الاقتباس.'; }
         else if (/^(تشغيل المحادثات|تصفير الايقاف)$/.test(sub)) { lunaData.stoppedChats = []; done = 'اتشغلت كل المحادثات الموقوفة.'; }
         else if (/^(مسح الذاكره|امسحي الذاكره|مسح ذاكره)$/.test(sub)) { lunaStore.clearMemory(lunaData); done = 'اتمسحت ذاكرة لونا.'; }
+        else if (/^(ذاتي ايقاف|الذاتي ايقاف|حركات ذاتيه ايقاف)$/.test(sub)) { lunaData.autoOn = false; done = 'اتقفلت الحركات الذاتية.'; }
+        else if (/^(ذاتي تشغيل|الذاتي تشغيل|حركات ذاتيه تشغيل)$/.test(sub)) { lunaData.autoOn = true; done = 'اشتغلت الحركات الذاتية.'; }
         else if (sub && !/^(الحاله|حاله|status)$/.test(sub)) done = 'ما فهمت الأمر ده، شوف اللوحة تحت.';
         if (done) lunaStore.save(sessionChatId, lunaData);
         const st = lunaStore.stats(lunaData);
-        await sendText(sock, from, `${done ? done + '\n\n' : ''}🌙 *لوحة تحكم لونا*\nالحالة: ${st.globalOn ? 'شغالة ✅' : 'موقوفة ⛔'}\nرد الاقتباس: ${st.quotedOn ? 'شغال ✅' : 'مقفول ⛔'}\nمحادثات موقوفة: ${st.stoppedChats}\nالذاكرة: ${st.people} شخص في ${st.chats} محادثة\n\n.لونا ايقاف\n.لونا تشغيل\n.لونا اقتباس ايقاف\n.لونا اقتباس تشغيل\n.لونا تشغيل المحادثات\n.لونا مسح الذاكرة`, msg);
+        await sendText(sock, from, `${done ? done + '\n\n' : ''}🌙 *لوحة تحكم لونا*\nالحالة: ${st.globalOn ? 'شغالة ✅' : 'موقوفة ⛔'}\nرد الاقتباس: ${st.quotedOn ? 'شغال ✅' : 'مقفول ⛔'}\nالحركات الذاتية: ${st.autoOn ? 'شغالة ✅' : 'مقفولة ⛔'}\nمحادثات موقوفة: ${st.stoppedChats}\nالذاكرة: ${st.people} شخص في ${st.chats} محادثة\n\n.لونا ايقاف\n.لونا تشغيل\n.لونا اقتباس ايقاف\n.لونا اقتباس تشغيل\n.لونا تشغيل المحادثات\n.لونا مسح الذاكرة\n.لونا ذاتي ايقاف\n.لونا ذاتي تشغيل`, msg);
         return true;
     }
 
@@ -4603,28 +4795,9 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         } catch { await sendText(sock, from, '❌ فشل جلب الميم', msg); }
         return true;
     }
-    // ستيكر صوت: البوت بينطق النص وبيرسله رسالة صوتية (Google TTS، مجاني بدون مفتاح)
     if (command === 'tts') {
         if (!q) { await sendText(sock, from, '❌ مثال: .صوت مرحبا كيف حالك', msg); return true; }
-        try {
-            const text = q.slice(0, 600);
-            const words = text.split(/\s+/);
-            const chunks = [];
-            let cur = '';
-            for (const w of words) {
-                if ((cur + ' ' + w).trim().length > 180) { if (cur) chunks.push(cur); cur = w; }
-                else cur = (cur + ' ' + w).trim();
-            }
-            if (cur) chunks.push(cur);
-            const bufs = [];
-            for (const c of chunks) {
-                const r = await axios.get(`https://translate.googleapis.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(c)}&tl=ar&client=tw-ob`, { ...AX, responseType: 'arraybuffer', timeout: 15000 });
-                const b = Buffer.from(r.data);
-                if (b.length > 1000) bufs.push(b);
-            }
-            if (!bufs.length) throw new Error('no audio');
-            await sock.sendMessage(from, { audio: Buffer.concat(bufs), mimetype: 'audio/mpeg', ptt: true }, { quoted: msg });
-        } catch { await sendText(sock, from, '❌ ما قدرت أنطق النص هسه، جرب تاني بعد شوية', msg); }
+        await sendTts(sock, from, msg, q);
         return true;
     }
     if (command === 'guess' || command === 'animeguess' || command === 'quiz' || command === 'riddle' || command === 'number' || command === 'quizround' || command === 'islamicquiz') {
@@ -5255,12 +5428,12 @@ async function handleWallpaper(sock, from, msg, q) {
     // "لونا" براها أثناء لعبة = تخمين (ممكن تكون الإجابة!)؛ معاها كلام
     // ("لونا احبك") = نداء، وبيسبق اللعبة والذكاء الدائم — رد واحد بس.
     if (itachiParsed && (itachiParsed.rest || !activeGames.has(from))) {
-        await handleItachiCall(sock, from, msg, itachiParsed.rest, sessionChatId, { called: itachiParsed.called, store: lunaData, quotedText: lunaQuotedTrigger ? lunaQuoted.text : '' });
+        await handleItachiCall(sock, from, msg, itachiParsed.rest, sessionChatId, { called: itachiParsed.called, store: lunaData, quotedText: lunaQuotedTrigger ? lunaQuoted.text : '', autoLock: () => lunaTryAutoLock(sock, from, lunaData, sessionChatId, { botAdmin, meta, gameActive: activeGames.has(from) }) });
         return true;
     }
     // رد على رسالة لونا نفسها: بتكمل الكلام حتى بدون ما يناديها
     if (lunaQuotedTrigger) {
-        await handleItachiCall(sock, from, msg, cmd, sessionChatId, { store: lunaData, quotedText: lunaQuoted.text, userText: cmd });
+        await handleItachiCall(sock, from, msg, cmd, sessionChatId, { store: lunaData, quotedText: lunaQuoted.text, userText: cmd, autoLock: () => lunaTryAutoLock(sock, from, lunaData, sessionChatId, { botAdmin, meta, gameActive: activeGames.has(from) }) });
         return true;
     }
 
@@ -5359,6 +5532,11 @@ module.exports = {
     itachiCall,
     handleItachiCall,
     lunaStore,
+    lunaActions,
+    LUNA_AUTO,
+    lunaTryAutoLock,
+    lunaSchedulerTick,
+    startLunaScheduler,
     hintForGame,
     getPlayerEntry,
     awardGamePointsDetailed,
