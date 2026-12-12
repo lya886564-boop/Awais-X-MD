@@ -2926,8 +2926,10 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     if (person) person.history = itachiCall.sanitizeLunaHistory(person.history, { name: waName });
     const mem = { history: person ? person.history : [] };
     const recentReplies = mem.history.filter(h => h.role === 'model').map(h => h.text).slice(-5);
+    // اسم القروب ووصفو الحقيقيين (كاش قصير؛ بيانات الرسالة دي لو جات)
+    const group = from.endsWith('@g.us') ? await itachiCall.fetchGroupInfo(sock, from, { meta: opts.meta, now: opts.now }) : null;
     const ctx = {
-        name: waName,
+        name: waName, group,
         // ما في عدد رسائل ولا نقاط في سياق الونسة
         isGroup: from.endsWith('@g.us'), recentReplies, senderJid,
         mentionedJids: getContextInfo(msg)?.mentionedJid || [],
@@ -2945,6 +2947,14 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
         }
         return memoryText;
     };
+    // اسم القروب/وصفو/رأيها فيهم: من النص الحقيقي بالكود، بلا اختراع
+    const groupKind = itachiCall.parseGroupInfoRequest(rest);
+    if (groupKind) {
+        if (!ctx.isGroup) { const t = 'هذه محادثة خاصة، لا اسم مجموعة ولا وصف هنا 🌙'; return finish({ text: t }, t); }
+        const m = opts.mood || itachiCall.selectMood({ chat: from, sender: msg.key.participantAlt || senderJid, text: rest, emotion: ctx.emotion, random: opts.random });
+        const t = itachiCall.groupInfoReply(groupKind, group, m);
+        return finish({ text: t }, itachiCall.redactInviteLinks(t)); // النص كامل في قروبو، والذاكرة بلا رابط دعوة
+    }
     // أفعال طبيعية بالكود قبل الذكاء: منشني، تصويت، واختيار افتراضي.
     // الإيقاف والليل والمجموعة المفعلة والتأخير اتفحصوا في المعالج،
     // ونداء لونا بكلام بيسبق اللعبة فما بياكل محاولة مسابقة.
@@ -2999,7 +3009,7 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const namePrefix = ctx.name ? `يا ${ctx.name}، ` : '';
     const bareRecent = recentReplies.map(r => namePrefix && r.startsWith(namePrefix) ? r.slice(namePrefix.length) : r);
     if (!fixed && !annoy.annoyed && (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim()))) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
-    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent]);
+    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent], ctx.group);
     reply = itachiCall.addressByName(String(reply).trim().slice(0, 600), ctx.name);
     // مرات منشن حقيقي مع السخرية في المجموعة (28% من ردود المسخرة)
     const sarcTarget = itachiCall.shouldSarcasticMention({ isGroup: ctx.isGroup, mood, emotion: ctx.emotion, fixed: !!fixed, annoyed: annoy.annoyed, random: opts.mentionRandom || opts.random })
@@ -3315,7 +3325,10 @@ async function lunaSchedulerTick(sessions, opts) {
                 const kind = (g.reviveCount || 0) % 4;
                 g.lastReviveAt = now; g.reviveCount = (g.reviveCount || 0) + 1; dirty = true; revived++;
                 lunaStore.save(id, store); dirty = false; // حجز قبل الإرسال: ما في تكرار
-                const intro = `${mentions.map(j => '@' + j.split('@')[0]).join(' ')}\n${LUNA_REVIVE_LINES[Math.floor(rnd() * LUNA_REVIVE_LINES.length) % LUNA_REVIVE_LINES.length]}`;
+                const ginfo = itachiCall.noteGroupInfo(jid, meta, now);
+                const gname = ginfo && ginfo.subject;
+                const gsnip = ginfo ? itachiCall.redactInviteLinks(ginfo.desc).replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+                const intro = `${mentions.map(j => '@' + j.split('@')[0]).join(' ')}\n${gname ? `«${gname}» نائم؟ ` : ''}${LUNA_REVIVE_LINES[Math.floor(rnd() * LUNA_REVIVE_LINES.length) % LUNA_REVIVE_LINES.length]}${gsnip && kind < 2 ? `\nالوصف يقول «${gsnip}»، فأثبتوا ذلك 😏` : ''}`;
                 try {
                     if (kind === 0) await sock.sendMessage(jid, { text: `${intro}\n\n🌙 ${lunaActions.QUESTIONS[Math.floor(rnd() * lunaActions.QUESTIONS.length) % lunaActions.QUESTIONS.length]}`, mentions });
                     else if (kind === 1) await sock.sendMessage(jid, { text: `${intro}\n\n🎯 ${lunaActions.CHALLENGES[Math.floor(rnd() * lunaActions.CHALLENGES.length) % lunaActions.CHALLENGES.length]}`, mentions });
@@ -3639,6 +3652,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             resolveTarget: (v) => resolveGroupTarget(msg, v, from, sessionChatId, allJids),
             onManualLock: () => { delete lunaStore.groupState(lunaData, from).autoLockUntil; lunaStore.save(sessionChatId, lunaData); },
             onManualUnlock: () => { delete lunaStore.groupState(lunaData, from).autoLockUntil; lunaStore.save(sessionChatId, lunaData); },
+            onGroupInfoChange: () => itachiCall.clearGroupInfo(from),
             tts: (t) => sendTts(sock, from, msg, t),
             remind: (qq) => handleRemind(sock, from, msg, qq),
             sticker: async () => {
@@ -5428,12 +5442,12 @@ async function handleWallpaper(sock, from, msg, q) {
     // "لونا" براها أثناء لعبة = تخمين (ممكن تكون الإجابة!)؛ معاها كلام
     // ("لونا احبك") = نداء، وبيسبق اللعبة والذكاء الدائم — رد واحد بس.
     if (itachiParsed && (itachiParsed.rest || !activeGames.has(from))) {
-        await handleItachiCall(sock, from, msg, itachiParsed.rest, sessionChatId, { called: itachiParsed.called, store: lunaData, quotedText: lunaQuotedTrigger ? lunaQuoted.text : '', autoLock: () => lunaTryAutoLock(sock, from, lunaData, sessionChatId, { botAdmin, meta, gameActive: activeGames.has(from) }) });
+        await handleItachiCall(sock, from, msg, itachiParsed.rest, sessionChatId, { called: itachiParsed.called, store: lunaData, meta, quotedText: lunaQuotedTrigger ? lunaQuoted.text : '', autoLock: () => lunaTryAutoLock(sock, from, lunaData, sessionChatId, { botAdmin, meta, gameActive: activeGames.has(from) }) });
         return true;
     }
     // رد على رسالة لونا نفسها: بتكمل الكلام حتى بدون ما يناديها
     if (lunaQuotedTrigger) {
-        await handleItachiCall(sock, from, msg, cmd, sessionChatId, { store: lunaData, quotedText: lunaQuoted.text, userText: cmd, autoLock: () => lunaTryAutoLock(sock, from, lunaData, sessionChatId, { botAdmin, meta, gameActive: activeGames.has(from) }) });
+        await handleItachiCall(sock, from, msg, cmd, sessionChatId, { store: lunaData, meta, quotedText: lunaQuoted.text, userText: cmd, autoLock: () => lunaTryAutoLock(sock, from, lunaData, sessionChatId, { botAdmin, meta, gameActive: activeGames.has(from) }) });
         return true;
     }
 
