@@ -2817,7 +2817,7 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     };
     if (apiKey) {
         try {
-            reply = await callGemini(apiKey, rest ? `ايتاشي ${rest}` : 'ايتاشي', {
+            reply = await callGemini(apiKey, rest ? `بوت ${rest}` : 'بوت', {
                 history: mem.history, temperature: 1.0,
                 systemText: aiMemory.buildSystemText(itachiCall.personalityPrompt(mood, ctx), mem),
                 httpPost: opts.httpPost,
@@ -2829,7 +2829,7 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     reply = String(reply).trim().slice(0, 600);
     if (sessionChatId) {
         try {
-            aiMemory.addTurn(sessionChatId, from, 'user', rest ? `ايتاشي ${rest}` : 'ايتاشي');
+            aiMemory.addTurn(sessionChatId, from, 'user', rest ? `بوت ${rest}` : 'بوت');
             aiMemory.addTurn(sessionChatId, from, 'model', reply);
         } catch {}
     }
