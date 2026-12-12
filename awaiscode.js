@@ -2810,24 +2810,35 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
     const recentReplies = mem.history.filter(h => h.role === 'model').map(h => h.text).slice(-5);
     const senderJid = msg.key.participant || from;
+    const groupUsers = sessionChatId && from.endsWith('@g.us') ? activity.usersOf(getActivityStore(sessionChatId), from) : {};
+    const savedUser = groupUsers[senderJid] || groupUsers[msg.key.participantAlt] || {};
     const ctx = {
-        name: String(msg.pushName || '').trim().slice(0, 30),
-        points: sessionChatId ? (getGamePoints(sessionChatId)[senderJid]?.points ?? null) : null,
-        messages: sessionChatId && from.endsWith('@g.us') ? (activity.usersOf(getActivityStore(sessionChatId), from)[senderJid]?.count || 0) : 0,
+        // اسم واتساب بس: pushName الرسالة دي، وإلا pushName محفوظ من
+        // رسالة فاتت لنفس الزول في المجموعة. ما في اسم؟ ما بنخترع ولا رقم.
+        name: itachiCall.sanitizeWhatsAppName(msg.pushName) || itachiCall.sanitizeWhatsAppName(savedUser.name),
+        // ما في عدد رسائل ولا نقاط في سياق الونسة — لونا ما بتحسب رسائل الناس
         isGroup: from.endsWith('@g.us'), recentReplies,
+        text: rest, emotion: itachiCall.emotionOf(rest),
+        dialect: opts.dialect || itachiCall.pickDialect(rest, opts.random),
     };
-    if (apiKey) {
+    // زهج حقيقي لكل محادثة+مرسل: تكرار/إغراق/إهانات. لو زهجت، رسالة
+    // إنجليزية ساخرة واحدة بس فيها "افهم"، وبعدها بترجع عربي طوالي.
+    const annoy = itachiCall.noteLunaCall({ chat: from, sender: msg.key.participantAlt || senderJid, text: rest, now: opts.now != null ? opts.now : human.nowMs() });
+    if (annoy.annoyed) reply = itachiCall.annoyedReply(annoy.reason, ctx.name, opts.random);
+    else if (apiKey) {
         try {
             reply = await callGemini(apiKey, rest ? `${called} ${rest}` : called, {
-                history: mem.history, temperature: 1.0,
+                history: mem.history, temperature: 0.6, // إبداع عالي كان بيخترع كلمات باللهجة
                 systemText: aiMemory.buildSystemText(itachiCall.personalityPrompt(mood, ctx), mem),
                 httpPost: opts.httpPost,
             });
         } catch { reply = ''; }
     }
-    if (recentReplies.includes(String(reply).trim())) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
-    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, recentReplies);
-    reply = String(reply).trim().slice(0, 600);
+    const namePrefix = ctx.name ? `يا ${ctx.name}، ` : '';
+    const bareRecent = recentReplies.map(r => namePrefix && r.startsWith(namePrefix) ? r.slice(namePrefix.length) : r);
+    if (!annoy.annoyed && (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim()))) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
+    if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent], { dialect: ctx.dialect });
+    reply = itachiCall.addressByName(String(reply).trim().slice(0, 600), ctx.name);
     if (sessionChatId) {
         try {
             aiMemory.addTurn(sessionChatId, from, 'user', rest ? `${called} ${rest}` : called);
@@ -3191,7 +3202,11 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // والمكررة بنفس المعرّف ما تتعد مرتين). الليل وغير المفعلة رجعوا فوق.
     if (isGroup && !isFromMe && msg.message && !human.isStaleWhatsAppMessage(msg.messageTimestamp)
         && Object.keys(msg.message).some(k => !['protocolMessage','reactionMessage','senderKeyDistributionMessage'].includes(k))) {
-        if (activity.recordMessage(getActivityStore(sessionChatId), from, sender, msg.pushName, msg.key.id)) scheduleActivitySave(sessionChatId);
+        if (isOwner) {
+            // رسائل المالك ما بتتعد أبداً (برقمو أو بالـLID مع participantAlt)،
+            // وعدّادو القديم بيتصفّر؛ اسم واتسابو بيفضل، ونقاطو ما بتتلمس.
+            if (activity.excludeUser(getActivityStore(sessionChatId), from, [sender, msg.key.participant, msg.key.participantAlt], msg.pushName)) scheduleActivitySave(sessionChatId);
+        } else if (activity.recordMessage(getActivityStore(sessionChatId), from, sender, msg.pushName, msg.key.id)) scheduleActivitySave(sessionChatId);
     }
     // ناس المجموعة الحالية: عضو حقيقي بمعرّف المنشن، مع نقاطو وعدّاد
     // رسايلو (بنطابق LID/الرقم). بدون بيانات مجموعة: المتعقبين فيها + إنت.
@@ -3209,7 +3224,8 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         return rows.map(r => {
             const e = pick(pts, r.ids) || { points: 0 };
             const u = pick(users, r.ids) || {};
-            return { ...r, entry: e, points: Math.max(0, Math.floor(Number(e.points)) || 0), count: Math.floor(Number(u.count)) || 0, name: u.name || '' };
+            // المالك ما متفاعل: عدّادو القديم ما بيظهر حتى لو لسه ما اتكلم بعد التعديل
+            return { ...r, entry: e, points: Math.max(0, Math.floor(Number(e.points)) || 0), count: r.ids.some(isOwnerJid) ? 0 : Math.floor(Number(u.count)) || 0, name: u.name || '' };
         });
     }
 
@@ -4511,7 +4527,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             target = person.jid;
         }
         const e = person ? person.entry : (getGamePoints(sessionChatId)[sender] || { points: 0 });
-        const msgs = person ? person.count : totalTrackedMessages(sessionChatId, [sender]);
+        const msgs = person ? person.count : (isOwner ? 0 : totalTrackedMessages(sessionChatId, [sender])); // المالك ما بيتحسب
         const now = human.nowMs();
         if (command === 'mycount') {
             if (!isGroup) { await sendText(sock, from, `💬 رسايلك المتعدة في المجموعات: *${msgs} رسالة*`, msg); return true; }
