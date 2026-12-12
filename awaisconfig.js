@@ -88,12 +88,88 @@ const GALI = [
     'lauda', 'lund', 'fuck', 'fucker', 'fucking', 'bitch', 'bastard',
     'asshole', 'motherfucker', 'lode', 'haramzada', 'kamina', 'kamine'
 ];
-const GALI_SET = new Set(GALI);
+// Arabic moderation list: exactly 200 entries, in addition to the 26 above — common/
+// standard Arabic plus Sudanese, Egyptian, Levantine, Gulf/Saudi, Iraqi, Maghrebi and Yemeni.
+// Severe terms stand alone; animals and other ambiguous words are kept in clear insult
+// phrases (for example a vocative), so ordinary animal/religious/medical talk is not
+// flagged merely for naming the thing. No phrase here is made redundant by another entry.
+const ARABIC_GALI = [
+    // Common / standard Arabic (133)
+    "شرموطة", "شرموط", "قحبة", "عاهرة", "مومس", "زانية",
+    "زاني", "فاجرة", "ساقطة", "منيوك", "منيوكة", "متناك",
+    "متناكة", "قواد", "ديوث", "لوطي", "مخنث", "فلتانة",
+    "أنيكك", "بنيكك", "زب", "كس", "طيز", "خرا",
+    "لقيط", "وسخ", "وسخة", "نجس", "حقير", "واطي",
+    "سافل", "سافلة", "منحط", "خسيس", "نذل", "فاسق",
+    "ملعون", "لئيم", "خبيث", "منافق", "كذاب", "نصاب",
+    "حرامي", "خائن", "غدار", "جبان", "رخيص", "هامل",
+    "صايع", "صايعة", "صعلوك", "زبالة", "حثالة", "معفن",
+    "مقرف", "غبي", "أحمق", "أهبل", "عبيط", "بليد",
+    "معتوه", "مخبول", "أبله", "طرطور", "محشش", "يا كلب",
+    "يا حمار", "يا خنزير", "يا حيوان", "يا بغل", "يا تيس", "يا قرد",
+    "يا ثور", "يا جاموسة", "يا بقرة", "يا بهيمة", "يا كلبة", "ابن الكلب",
+    "بنت الكلب", "ابن الحمار", "ابن الحرام", "بنت الحرام", "ابن الزنا", "ابن الشرموطة",
+    "بنت الشرموطة", "ابن القحبة", "بنت القحبة", "ابن العاهرة", "ابن الزانية", "ابن المتناكة",
+    "ابن الخنزير", "ابن الحيوان", "ابن الفاجرة", "ابن الساقطة", "ابن المعرص", "ابن السافلة",
+    "ولد الكلب", "أنيك أمك", "أنيك أختك", "نيك أمك", "نيك أختك", "يلعن أمك",
+    "يلعن أبوك", "يلعن أهلك", "مجهول النسب", "عديم الأصل", "قليل الأصل", "الله يلعنك",
+    "يلعن دينك", "يلعن شكلك", "يلعن تربيتك", "روح في داهية", "غور في داهية", "تفو عليك",
+    "عديم الأدب", "قليل الأدب", "عديم التربية", "قليل التربية", "ما متربي", "عديم الأخلاق",
+    "عديم الشرف", "عديم الكرامة", "عديم الرجولة", "ما راجل", "ما عندك أدب", "ما عندك شرف",
+    "قليل الحياء", "في ستين داهية", "الله يقرفك", "سد حلقك", "عديم الفايدة", "ما فيك فايدة",
+    "عديم المروءة",
+    // Sudanese (22)
+    "شماسي", "كضاب", "عوير", "عويرة", "دلاهة", "سجمان",
+    "فسل", "عرة", "طلولة", "ود الكلب", "ود الحرام", "ود الوسخة",
+    "بت الكلب", "بت الحرام", "بت الوسخة", "جنا الحرام", "جنا الكلب", "يا ماسورة",
+    "زول كعب", "وسخان", "جربان", "دلدول",
+    // Egyptian (12)
+    "خول", "كسمك", "معرص", "يا علق", "يا لطخ", "ابن الوسخة",
+    "بنت الوسخة", "سد بوزك", "عرص", "لبوة", "ابن اللبوة", "يا جزمة",
+    // Levantine (7)
+    "زق", "طز فيك", "يا جحش", "عكروت", "أخو الشرموطة", "ايري فيك",
+    "يخرب بيتك",
+    // Gulf/Saudi (5)
+    "داشر", "داشرة", "سرسري", "جرار", "خكري",
+    // Iraqi (8)
+    "يا قندرة", "يا زمال", "يا مطي", "قشمر", "أثول", "زعطوط",
+    "طاح حظك", "أدب سز",
+    // Maghrebi (8)
+    "زامل", "طحان", "يا نقش", "شمكار", "هبيل", "ولد القحبة",
+    "وجهك قاسح", "ممسوخ",
+    // Yemeni (5)
+    "يا هلاس", "يا شمات", "يا لخام", "يا سلتوح", "جعلك الساحق",
+];
+
+// One normalization for the list and for incoming text: case, Arabic diacritics and
+// tatweel, alef/hamza forms, alef-maqsura, taa-marbuta, and Persian yeh/kaf. A run of
+// the same letter three or more times is collapsed, which catches stretched
+// spellings without merging ordinary double letters; matching is still
+// by whole tokens / whole token sequences only, never by substring.
+function normalizeGaliTokens(t) {
+    return String(t || '')
+        .toLowerCase()
+        .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+        .replace(/[أإآٱ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه')
+        .replace(/ؤ/g, 'و')
+        .replace(/ئ/g, 'ي')
+        .replace(/ی/g, 'ي')
+        .replace(/ک/g, 'ك')
+        .replace(/(\p{L})\1{2,}/gu, '$1')
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean);
+}
+
+const GALI_PATTERNS = [...GALI, ...ARABIC_GALI].map(normalizeGaliTokens);
 
 function hasGali(t) {
     if (!t) return false;
-    const words = String(t).toLowerCase().split(/[^\p{L}\p{N}]+/u);
-    return words.some(w => GALI_SET.has(w));
+    const words = normalizeGaliTokens(t);
+    return GALI_PATTERNS.some(pattern =>
+        pattern.length > 0 && pattern.length <= words.length &&
+        words.some((_, i) => pattern.every((w, j) => words[i + j] === w)));
 }
 
 function isEmojiOnly(t) {
@@ -265,6 +341,8 @@ module.exports = {
     getBotImg,
     getMenuSong,
     GALI,
+    ARABIC_GALI,
+    normalizeGaliTokens,
     hasGali,
     isEmojiOnly,
     JOKES,
