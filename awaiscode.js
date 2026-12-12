@@ -29,6 +29,7 @@ const human = require('./lib/human-behavior');
 const shop = require('./lib/shop');
 const activity = require('./lib/activity');
 const itachiCall = require('./lib/itachi-call');
+const groupLinks = require('./lib/group-links');
 // الفصل الليلي لواتساب بس (21:00–04:00 CAT، الاتصال نفسه في awaismain.js)؛
 // ماسنجر محادثاته بادئة messenger: وما بتتأثر.
 const isWhatsAppNight = (jid) => !String(jid || '').startsWith('messenger:') && human.isNightKhartoum();
@@ -214,7 +215,7 @@ const MENU_SECTIONS = [
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","رمضان","مسابقة_دينية","أذكار","قصص_الانبياء","قصة","السيرة"]],
     ["أدوات_ايتاشي", ["ردود_تلقائية","يكتب_تلقائياً","تسجيل_تلقائي","مشاهدة_الحالة","تفاعل_الحالة","الصورة_الشخصية","معرف_المحادثة","فتح_مرة","ملصق","ستيكر_فيديو","ستيكر_صوت","سرقة_ملصق"]],
     ["الحماية", ["منع_الحذف","منع_التعديل","منع_الشتائم","منع_الروابط","منع_الرموز"]],
-    ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
+    ["المجموعات", ["إشارة_للجميع","إخفاء_الإشارة","طرد","ترقية","تنزيل_مشرف","تحذير","إلغاء_تحذير","كتم","إلغاء_الكتم","قفل_المجموعة","فتح_المجموعة","معلومات_المجموعة","رابط_المجموعة","روابط_المجموعات","إلغاء_الرابط","اسم_المجموعة","وصف_المجموعة","المشرفون","ترحيب","وداع","استفتاء","إعلان"]],
     ["مهام", ["تصويت","متابعة"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
@@ -2427,6 +2428,62 @@ async function askGuessRound(sock, from, msg) {
 }
 
 const QUIZ_LETTERS = ['أ', 'ب', 'ج', 'د'];
+// وقت المسابقات بخيارات بس (.مسابقة/.اسئلة_انمي/.مسابقة_دينية): 20 ثانية
+// لكل سؤال، والتايمر بيبدأ بعد إرسال السؤال فعلياً. التخمين/اللغز/الرقم زي ما هم.
+const QUIZ_SECONDS = 20;
+
+// سؤال مسابقة مفتوح فعلياً؟ (اترسل، ما بنتقدم للجاي، ووقته ما انتهى)
+function isQuizQuestionOpen(game) {
+    if (!game || (game.type !== 'quiz' && game.type !== 'quizround')) return false;
+    if (game.advancing || game.questionOpen === false) return false;
+    if (game.questionEndsAt && Date.now() >= game.questionEndsAt) return false;
+    if (game.type === 'quiz') return !!game.answer && game.correctIdx >= 0;
+    return !!game.questions?.[game.idx];
+}
+// محاولة واحدة بس لكل شخص في سؤال المسابقة: اختار أ؟ خلاص، ما بيقدر
+// بعدها يختار ب/ج/د ولا يجاوب بالنص. القفل بيتسجل طوالي أول ما أول
+// إجابة توصل (قبل تأخير ❌)، وبيجمع كل معرّفات المرسل المتاحة
+// (رقم + LID + البدائل) عشان نفس الزول ما يلف بصيغة معرّف تانية.
+function quizSenderIds(from, msg, sender) {
+    const k = msg?.key || {};
+    const raw = [sender, k.participant, k.participantAlt, k.participantPn, k.participantLid];
+    // في الخاص remoteJid/remoteJidAlt هم المرسل نفسه؛ في المجموعة لأ
+    if (!String(from || '').endsWith('@g.us')) raw.push(k.remoteJid, k.remoteJidAlt);
+    const out = new Set();
+    for (const x of raw) {
+        if (!x) continue;
+        const id = String(x).trim().toLowerCase()
+            .replace(/:\d+@/, '@') // شيل رقم الجهاز
+            .replace(/@c\.us$/, '@s.whatsapp.net');
+        if (id) out.add(id);
+    }
+    return out;
+}
+function claimQuizAttempt(game, from, msg, sender) {
+    if (!game.quizAttemptIds) game.quizAttemptIds = new Set();
+    const ids = quizSenderIds(from, msg, sender);
+    const already = [...ids].some(id => game.quizAttemptIds.has(id));
+    // حتى لو محظور، بنضم معرّفاته الجديدة للقفل عشان ما يلف بيها بعدين
+    for (const id of ids) game.quizAttemptIds.add(id);
+    return !already;
+}
+// إجابة مسابقة خطأ: تفاعل ❌ واحد بس على رسالتها بعد 3 أو 4 ثواني
+// (مرة 3 ومرة 4)، بدون كلام وبدون لمس السؤال أو الخيارات أو التايمر،
+// وبدون حجز معالجة الرسايل أثناء الانتظار. لو السؤال انتهى أثناء
+// التأخير، التفاعل لسه بيصل على رسالة الخطأ نفسها (إلا لو دخل الليل).
+function reactWrongQuizAnswer(sock, from, msg, game) {
+    const id = msg?.key?.id;
+    if (id) {
+        if (!game.wrongReactedIds) game.wrongReactedIds = new Set();
+        if (game.wrongReactedIds.has(id)) return;
+        game.wrongReactedIds.add(id);
+    }
+    const delay = Math.random() < 0.5 ? 3000 : 4000;
+    setTimeout(() => {
+        if (isWhatsAppNight(from)) return; // الليل: واتساب مفصول أصلاً
+        react(sock, msg, '❌');
+    }, delay);
+}
 
 // أسئلة أنمي عربية جاهزة — بديل مضمون لما سؤال الإنترنت أو الترجمة ما يشتغل (المسابقة لازم تكون عربي دايماً)
 const ARABIC_QUIZ_QUESTIONS = [
@@ -2478,6 +2535,8 @@ async function askQuizQuestion(sock, from, msg) {
     if (!game || game.type !== 'quiz') return;
     if (game.timer) { clearTimeout(game.timer); game.timer = null; }
     game.advancing = false;
+    game.questionOpen = false; // السؤال القديم اتقفل؛ ما في إجابات لحد الجاي يترسل
+    game.questionEndsAt = null;
     try {
         let questionAr = '', optionsAr = [], correct = '';
         try {
@@ -2505,22 +2564,29 @@ async function askQuizQuestion(sock, from, msg) {
         }
         const sh = shuffleOptions(optionsAr, correct, game.lastCorrectIdx);
         const options = sh.options;
+        game.question = questionAr;
         game.answer = correct;
         game.options = options; // لتلميح المتجر (.تلميح)
         game.correctIdx = sh.correctIdx;
         game.lastCorrectIdx = sh.correctIdx;
+        game.wrongReactedIds = new Set();
+        game.quizAttemptIds = new Set(); // سؤال جديد = محاولة جديدة للكل
         const optsText = options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
-        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك 60 ثانية\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
+        await sendText(sock, from, `🎌 *مسابقة أنمي!*\n\n❓ ${questionAr}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية — محاولة واحدة لكل شخص\n\n🔁 المسابقة مستمرة — اكتب .مسابقة ايقاف عشان توقفها`, msg);
+        // التايمر بيبدأ هسي بعد الإرسال، ما بياكله تأخير الأمر أو جلب السؤال
+        game.questionOpen = true;
+        game.questionEndsAt = Date.now() + QUIZ_SECONDS * 1000;
         game.timer = setTimeout(async () => {
             if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
             const g = activeGames.get(from);
             if (!g || g.type !== 'quiz' || g.advancing) return;
             g.advancing = true;
+            g.questionOpen = false;
             try {
                 await sock.sendMessage(from, { text: `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${QUIZ_LETTERS[g.correctIdx]}) ${g.answer}*\n\n🔜 السؤال الجاي...` });
             } catch {}
             await askQuizQuestion(sock, from, msg);
-        }, 60000);
+        }, QUIZ_SECONDS * 1000);
     } catch (e) {
         endGame(from);
         await sendText(sock, from, '❌ ما قدرت أجيب سؤال هسه (مشكلة في الاتصال)، جرب .مسابقة تاني بعد شوية', msg);
@@ -2596,7 +2662,6 @@ async function startNumberGame(sock, from, msg) {
 }
 
 const QUIZ_ROUND_TOTAL = 5;
-const QUIZ_ROUND_SECONDS = 30;
 
 async function startQuizRoundGame(sock, from, msg) {
     if (activeGames.has(from)) {
@@ -2632,6 +2697,10 @@ async function advanceQuizRound(sock, from, msg) {
     const game = activeGames.get(from);
     if (!game || game.type !== 'quizround') return;
     if (game.timer) { clearTimeout(game.timer); game.timer = null; }
+    game.questionOpen = false; // ما في إجابات لحد السؤال الجاي يترسل
+    game.questionEndsAt = null;
+    game.wrongReactedIds = new Set();
+    game.quizAttemptIds = new Set(); // سؤال جديد = محاولة جديدة للكل
     game.idx++;
     if (game.idx >= game.questions.length) {
         const entries = Object.entries(game.scores);
@@ -2652,18 +2721,22 @@ async function advanceQuizRound(sock, from, msg) {
     const q = game.questions[game.idx];
     const optsText = q.options.map((o, i) => `${QUIZ_LETTERS[i]}) ${o}`).join('\n');
     const label = game.label || '🎌 *أسئلة أنمي*';
-    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_ROUND_SECONDS} ثانية`, msg);
+    await sendText(sock, from, `${label} (${game.idx + 1}/${QUIZ_ROUND_TOTAL})\n\n❓ ${q.question}\n\n${optsText}\n\n✍️ جاوب بحرف الخيار (أ/ب/ج/د) أو بنص الإجابة\n⏰ عندك ${QUIZ_SECONDS} ثانية — محاولة واحدة لكل شخص`, msg);
     game.advancing = false;
+    // التايمر بيبدأ هسي بعد الإرسال، ما بياكله تأخير الأمر أو جلب الأسئلة
+    game.questionOpen = true;
+    game.questionEndsAt = Date.now() + QUIZ_SECONDS * 1000;
     game.timer = setTimeout(async () => {
         if (isWhatsAppNight(from)) { endGame(from); return; } // الليل دخل: اللعبة تنتهي بصمت
         const g = activeGames.get(from);
         if (!g || g.type !== 'quizround' || g.advancing) return;
         g.advancing = true;
+        g.questionOpen = false;
         try {
             await sendText(sock, from, `⏰ انتهى الوقت!\nالإجابة الصحيحة كانت: *${QUIZ_LETTERS[g.questions[g.idx].correctIdx]}) ${g.questions[g.idx].answer}*`, msg);
         } catch {}
         await advanceQuizRound(sock, from, msg);
-    }, QUIZ_ROUND_SECONDS * 1000);
+    }, QUIZ_SECONDS * 1000);
 }
 
 // ── مسابقة دينية (.مسابقة_دينية): نفس محرك جولة الأسئلة لكن بأسئلة إسلامية جاهزة (بدون نت) ──
@@ -2862,15 +2935,17 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
     if (!guess) return false;
     // جولة أسئلة الأنمي: كل إجابة صحيحة = نقطة، والجولة بتكمل للسؤال البعدو.
     if (game.type === 'quizround') {
-        if (game.advancing) return true;
+        if (!isQuizQuestionOpen(game)) return false;
         const q = game.questions[game.idx];
         if (!q) return false;
+        if (!claimQuizAttempt(game, from, msg, sender)) return false; // جاوب قبل كده في السؤال ده: تجاهل كامل
         const letterMap = { 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
         let ok = false;
         if (guess.length === 1 && letterMap[guess] !== undefined) ok = letterMap[guess] === q.correctIdx;
         else ok = fuzzyMatch(guess, [q.answer]);
-        if (!ok) return false;
+        if (!ok) { reactWrongQuizAnswer(sock, from, msg, game); return false; }
         game.advancing = true;
+        game.questionOpen = false;
         game.scores[sender] = (game.scores[sender] || 0) + 1;
         const aw = awardGamePointsDetailed(sessionChatId, sender, 5); const bank = aw.balance;
         await react(sock, msg, '✅');
@@ -2883,6 +2958,8 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
         await advanceQuizRound(sock, from, msg);
         return true;
     }
+    if (game.type === 'quiz' && !isQuizQuestionOpen(game)) return false;
+    if (game.type === 'quiz' && !claimQuizAttempt(game, from, msg, sender)) return false; // محاولة واحدة لكل شخص
     let correct = false;
     if (game.type === 'guess' || game.type === 'anime') {
         correct = fuzzyMatch(guess, game.accepted);
@@ -2923,11 +3000,16 @@ async function checkGameGuess(sock, from, msg, sender, senderN, rawText, session
             return false;
         }
     }
-    if (!correct) return false;
+    if (!correct) {
+        // خطأ في المسابقة: ❌ بس — نفس السؤال والخيارات والإجابة والتايمر ثابتين
+        if (game.type === 'quiz') reactWrongQuizAnswer(sock, from, msg, game);
+        return false;
+    }
     // المسابقة مستمرة: بعد كل إجابة صحيحة يجي سؤال جديد، لحد ما يتكتب .مسابقة ايقاف
     if (game.type === 'quiz') {
         if (game.advancing) return true;
         game.advancing = true;
+        game.questionOpen = false;
         if (game.timer) { clearTimeout(game.timer); game.timer = null; }
         const aw = awardGamePointsDetailed(sessionChatId, sender, 10); const bank = aw.balance;
         await react(sock, msg, '✅');
@@ -3120,7 +3202,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','أذكار':'adhkar','اذكار':'adhkar','مسابقة_دينية':'islamicquiz','مسابقة_اسلامية':'islamicquiz','اسئلة_دينية':'islamicquiz','أسئلة_دينية':'islamicquiz','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','رمضان':'ramadan','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
-        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
+        'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','روابط_المجموعات':'grouplinks','مجموعاتي':'grouplinks','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
         'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','تسريع':'speed','سرعة':'speed','المتفاعلين':'interactors','متفاعلين':'interactors','بروفايل':'profile','مستواي':'profile','مستوى':'profile','إنجازات':'achievements','انجازات':'achievements','رسايلي':'mycount','رسائلي':'mycount','عشوائي':'randommember','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
@@ -3239,6 +3321,9 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     async function runAutoSafety() {
         if (!(isGroup && botAdmin && !isAdmin && !isFromMe)) return false;
         if (settings.antigali && hasGali(text)) {
+            // احذف رسالة الشتيمة للكل أولاً بمفتاحها زي ما وصلت (فيهو المشارك/LID)؛
+            // لو الحذف فشل، التحذير والطرد بيكملوا عادي.
+            try { await sock.sendMessage(from, { delete: msg.key }); } catch {}
             await sock.sendMessage(from, { text: `🚫 @${senderN} *لغة مسيئة!*\n❌ طرد!\n${CONFIG.POWERED_BY}`, mentions: [sender] });
             await new Promise(r => setTimeout(r, 800));
             try { await sock.groupParticipantsUpdate(from, [sender], 'remove'); } catch {}
@@ -3269,11 +3354,23 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         && parseInt(cmd, 10) >= 1 && parseInt(cmd, 10) <= MENU_SECTIONS.length;
     // نداء لونا/بوت بدون بادئة (بداية الرسالة بس، وما من البوت نفسه عشان ما يرد على نفسه)
     const itachiParsed = (!hasPrefix && !isFromMe && text) ? itachiCall.parseItachiCall(cmd) : null;
-    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed
+    // «لونا جيبي روابط المجموعات» للمالك بس (مطابقة كاملة، ما بتكسر محادثة/ألعاب)
+    const groupLinksPhrase = (!hasPrefix && isOwner && text) ? groupLinks.parseGroupLinksPhrase(cmd) : null;
+    const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed || !!groupLinksPhrase
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
     // الحماية على الرسايل العادية قبل التأخير (الأوامر حمايتها في آخر
     // المعالج زي ما كانت، عشان أمر فيهو رابط ما يطرد صاحبه قبل ما يتنفذ)
     if (!hasPrefix && !forwardedChannel && await runAutoSafety()) return true;
+    // إجابات المسابقات بخيارات سريعة: بتتفحص قبل التأخير البشري 5–12 ثانية
+    // (وحتى جرعة التسريع)، عشان قفل المحاولة الواحدة يتسجل طوالي، و❌
+    // على الخطأ توصل بعد 3 أو 4 ثواني بس، والـ20 ثانية تكون
+    // عادلة. الأوامر ونداء لونا بكلام ومنشورات القنوات ورقم القائمة برة،
+    // وباقي الألعاب (تخمين/لغز/رقم) بتفضل على التأخير زي ما هي.
+    if (!hasPrefix && !isFromMe && text && !forwardedChannel && !menuNumberReply && !groupLinksPhrase
+        && !(itachiParsed && itachiParsed.rest) && isQuizQuestionOpen(activeGames.get(from))) {
+        await checkGameGuess(sock, from, msg, sender, senderN, text, sessionChatId);
+        return true;
+    }
     if (replyTrigger) {
         // التأخير العشوائي على الكل حتى المالك (2026-12-12: "انا زاتي يتاخر معاي") — صلاحيات المالك زي ما هي
         // تأخير عشوائي 5–12 ثانية، و"يكتب..." في آخره وتفضل أثناء تجهيز
@@ -3308,9 +3405,21 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // مش بـ fromMe وحدها. Strangers who message the number can use normal commands
     // (.menu, .play ...) but cannot switch features on/off, change the banner, or enable auto-kick.
     const OWNER_ONLY = ['autoreacts', 'autotyping', 'autorecording', 'statusseen', 'statusreact', 'antidelete', 'antiedit',
-        'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner', 'stickerreact', 'stickerreactset', 'stickerreactdel'];
+        'antigali', 'antilink', 'antiemoji', 'setimage', 'setbanner', 'stickerreact', 'stickerreactset', 'stickerreactdel', 'grouplinks'];
     if (command && OWNER_ONLY.includes(command) && !isOwner) {
         await sendText(sock, from, '🔒 مالك هذا البوت فقط يمكنه استخدام هذا الأمر.', msg);
+        return true;
+    }
+
+    // روابط المجموعات الخاش فيها البوت: للمالك بس، والروابط في الخاص بس
+    // (.روابط_المجموعات [صفحة]، .مجموعاتي، أو «لونا جيبي روابط المجموعات»)
+    if (command === 'grouplinks' || groupLinksPhrase) {
+        const reply = await groupLinks.groupLinksReply(sock, {
+            isOwner, isGroup,
+            isPrivate: /@(s\.whatsapp\.net|lid)$/.test(from),
+            page: groupLinksPhrase ? groupLinksPhrase.page : groupLinks.parsePage(q)
+        });
+        await sendText(sock, from, reply, msg);
         return true;
     }
 
@@ -5135,6 +5244,9 @@ module.exports = {
     // للاختبارات: فحص إجابات الألعاب (حروف أ/ب/ج/د)
     checkGameGuess,
     activeGames,
+    QUIZ_SECONDS,
+    isQuizQuestionOpen,
+    advanceQuizRound,
     // للاختبارات: مطابقة الإجابات المرنة + خلط الخيارات + قائمة قسم واحد
     fuzzyMatch,
     shuffleOptions,
