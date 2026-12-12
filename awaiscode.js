@@ -217,7 +217,7 @@ const MENU_SECTIONS = [
     ["مهام", ["تصويت","متابعة"]],
     ["ترفيه", ["ميم","معلومة","نصيحة","إعجاب","مزحة","مدح","عملة","نرد","توافق","مقياس_الحب","صراحة","تحدي","خلط_رموز","صوت","اختر"]],
     ["ألعاب_أنمي", ["تخمين","تخمين 1","تخمين 2","تخمين 3","تخمين_انمي","مسابقة","اسئلة_انمي","انمي","شخصية","اقتباس_انمي"]],
-    ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","المتصدرين","مسخرة"]],
+    ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","اسرق","يومي","اشتغل","اصطاد","تعدين","هدية","المتصدرين","مسخرة"]],
     ["رياضة", ["مباريات","ترتيب_الدوري","جدول","شعار"]],
     ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","أخبار","عملات_رقمية","تحويل_عملات","دولار"]]
@@ -3065,7 +3065,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         'ردود_تلقائية':'autoreacts','يكتب_تلقائياً':'autotyping','تسجيل_تلقائي':'autorecording','مشاهدة_الحالة':'statusseen','تفاعل_الحالة':'statusreact','الصورة_الشخصية':'getdp','معرف_المحادثة':'jid','فتح_مرة':'vv','ملصق':'sticker','ستيكر_فيديو':'vsticker','فيديو_ستيكر':'vsticker','ستيكر_صوت':'soundsticker','صوت_ستيكر':'soundsticker','سرقة_ملصق':'steal','س':'stickerreact','س1':'stickerreactset','س.1':'stickerreactset','مسح':'stickerreactdel',
         'منع_الحذف':'antidelete','منع_التعديل':'antiedit','منع_الشتائم':'antigali','منع_الروابط':'antilink','منع_الرموز':'antiemoji',
         'إشارة_للجميع':'tagall','إخفاء_الإشارة':'hidetag','طرد':'kick','ترقية':'promote','تنزيل_مشرف':'demote','تحذير':'warn','إلغاء_تحذير':'unwarn','كتم':'mute','إلغاء_الكتم':'unmute','قفل_المجموعة':'lock','فتح_المجموعة':'unlock','معلومات_المجموعة':'groupinfo','رابط_المجموعة':'link','إلغاء_الرابط':'revoke','اسم_المجموعة':'setname','وصف_المجموعة':'setdesc','المشرفون':'listadmin','ترحيب':'welcome','وداع':'goodbye','استفتاء':'poll','تصويت':'poll','متابعة':'followchannel','تابع':'followchannel','إعلان':'announce','ايقاف':'botstop','إيقاف':'botstop','تفعيل':'botstart','تشغيل':'botstart',
-        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
+        'ميم':'meme','معلومة':'fact','نصيحة':'advice','إعجاب':'pickup','مزحة':'joke','مدح':'compliment','عملة':'flip','نرد':'roll','توافق':'ship','مقياس_الحب':'lovemeter','صراحة':'truth','تحدي':'dare','خلط_رموز':'emojimix','تخمين':'guess','تخمين_انمي':'animeguess','انمي':'animesearch','شخصية':'charsearch','اقتباس_انمي':'animequote','مسابقة':'quiz','اسئلة':'quiz','أسئلة':'quiz','لغز':'riddle','رقم':'number','احزر_الرقم':'number','حجر':'rps','اسئلة_انمي':'quizround','جولة':'quizround','صوت':'tts','بنك':'bank','رصيد':'bank','متجر':'shop','المتجر':'shop','اشتري':'buy','شراء':'buy','حقيبتي':'bag','حقيبة':'bag','تلميح':'hint','افتح':'openbox','افتح_الصندوق':'openbox','اسرق':'stealpoints','سرقة_نقاط':'stealpoints','يومي':'daily','اشتغل':'work','شغل':'work','اصطاد':'fish','صيد':'fish','تعدين':'mine','عدن':'mine','يانصيب':'lottery','اشرب':'energy','طاقة':'energy','نصف':'fifty','بطاقة':'card','بطاقاتي':'cards','هدية':'gift','اهدي':'gift','المتصدرين':'leaderboard','ترتيب':'leaderboard','الاكثر_تفاعل':'leaderboard','مسخرة':'roast','مباريات':'matches','ترتيب_الدوري':'standings','جدول':'standings','شعار':'teamlogo','شعار_فريق':'teamlogo',
         'صورة_شاب':'boydp','صورة_فتاة':'girldp','صورة_ثنائية':'coupledp','صورة_أنمي':'animedp','صورة_عشوائية':'randomdp','خلفية':'wallpaper','قطة':'cat','كلب':'dog',
         'جيمناي':'gemini','ذكاء':'ai','اسأل':'ask','تخيل':'imagine','تذكر':'remember','انسى':'forget','إنسى':'forget','أنسى':'forget','ذاكرة':'memory','الذاكرة':'memory','طقس':'weather','أخبار':'news','عملات_رقمية':'crypto','تحويل_عملات':'currency','دولار':'dollar'
     };
@@ -4393,7 +4393,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     }
     // متجر إيتاشي — .متجر / .اشتري <رقم|اسم> / .حقيبتي / .تلميح / .افتح (بنقاط البنك نفسها)
     if (command === 'shop') {
-        await sendText(sock, from, shop.shopText(getPlayerEntry(sessionChatId, sender)), msg);
+        await sendText(sock, from, shop.shopText(getPlayerEntry(sessionChatId, sender), parseInt(String(q).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)), 10)), msg);
         return true;
     }
     if (command === 'bag') {
@@ -4427,6 +4427,103 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         if (!r) { await sendText(sock, from, '❌ ما عندك صندوق حظ. اشتريهو من .متجر بـ 25 نقطة: .اشتري 4', msg); return true; }
         saveGamePoints(sessionChatId);
         await sendText(sock, from, r.type === 'hint' ? '🎁 فتحت الصندوق... لقيت 💡 *تلميح*! استعملو بـ .تلميح في لعبة شغالة' : `🎁 فتحت الصندوق... لقيت 💰 *${r.points} نقطة*!\nرصيدك هسه: ${r.balance} نقطة`, msg);
+        return true;
+    }
+    // ── مكاسب الاقتصاد: .يومي .اشتغل .اصطاد .تعدين + أشياء المتجر الجديدة ──
+    if (['daily','work','fish','mine','lottery','energy','fifty','card','cards','gift'].includes(command)) {
+        const e = getPlayerEntry(sessionChatId, sender);
+        const now = human.nowMs();
+        const waitText = u => { const m = Math.max(1, Math.ceil((u - now) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} ساعة و${m % 60} دقيقة` : `${m} دقيقة`; };
+        if (command === 'daily') {
+            const r = shop.claimDaily(e, { now });
+            if (!r.ok) await sendText(sock, from, `⏳ أخدت اليومي أصلاً — الجاي بعد ${waitText(r.until)}`, msg);
+            else { saveGamePoints(sessionChatId); await sendText(sock, from, `🎁 *اليومي:* +${r.base} نقطة 🔥 سلسلة ${r.streak} يوم${r.saved ? ' (حامي السلسلة حفظها 🔥)' : ''}${r.pet ? `\n🐦‍⬛ غرابك جاب +${r.pet}` : ''}${r.interest ? `\n🏦 فائدة الخزنة +${r.interest}` : ''}\n💰 رصيدك: ${r.balance} نقطة`, msg); }
+            return true;
+        }
+        if (['work','fish','mine'].includes(command)) {
+            const r = shop.earnActivity(e, command, { now });
+            const toolMsg = { rod: '🎣 محتاج سنارة صيد من .متجر 2 بـ 120 نقطة: .اشتري 10', pickaxe: '⛏️ محتاج معول تعدين من .متجر 2 بـ 150 نقطة: .اشتري 11' };
+            if (!r.ok && r.reason === 'notool') await sendText(sock, from, toolMsg[r.tool], msg);
+            else if (!r.ok) await sendText(sock, from, `⏳ تعبت — استنى ${waitText(r.until)} أو اشرب 🧪 جرعة طاقة (.اشرب)`, msg);
+            else { saveGamePoints(sessionChatId); const icon = { work: '💼', fish: '🎣', mine: '⛏️' }[command]; await sendText(sock, from, `${icon} ${r.loot} — +*${r.amount} نقطة*\n💰 رصيدك: ${r.balance} نقطة`, msg); }
+            return true;
+        }
+        if (command === 'energy') {
+            const r = shop.drinkEnergy(e, { now });
+            if (r.ok) { saveGamePoints(sessionChatId); await sendText(sock, from, '🧪 شربت جرعة الطاقة — الشغل والصيد والتعدين جاهزين هسه ⚡', msg); }
+            else await sendText(sock, from, r.reason === 'nothing' ? 'ℹ️ ما عندك تبريد شغال هسه، ما ضيّعت جرعتك' : '❌ ما عندك جرعة طاقة — .متجر 2 بـ 35 نقطة: .اشتري 13', msg);
+            return true;
+        }
+        if (command === 'lottery') {
+            const r = shop.playLottery(e);
+            if (!r) await sendText(sock, from, '❌ ما عندك تذكرة يانصيب — .متجر 2 بـ 20 نقطة: .اشتري 12', msg);
+            else { saveGamePoints(sessionChatId); await sendText(sock, from, r.prize ? `🎟️ التذكرة كسبت *${r.prize} نقطة*! 🎉\n💰 رصيدك: ${r.balance}` : '🎟️ التذكرة فاضية المرة دي 😅 حظ أوفر', msg); }
+            return true;
+        }
+        if (command === 'fifty') {
+            const game = activeGames.get(from);
+            const qq = game?.type === 'quizround' ? game.questions[game.idx] : null;
+            const options = qq ? qq.options : game?.options, ci = qq ? qq.correctIdx : game?.correctIdx;
+            if (!Array.isArray(options) || options.length < 3 || !(ci >= 0)) { await sendText(sock, from, 'ℹ️ الخمسين خمسين لمسابقة شغالة بخيارات بس (.مسابقة)', msg); return true; }
+            if (!shop.consume(e, 'fifty')) { await sendText(sock, from, '❌ ما عندك بطاقة خمسين خمسين — .متجر 2 بـ 35 نقطة: .اشتري 14', msg); return true; }
+            saveGamePoints(sessionChatId);
+            const wrong = options.findIndex((_, i) => i !== ci);
+            const keep = [ci, wrong].sort((a, b) => a - b);
+            await sendText(sock, from, `🃏 *خمسين خمسين:* الإجابة واحدة من ديل:\n${keep.map(i => `• ${options[i]}`).join('\n')}`, msg);
+            return true;
+        }
+        if (command === 'card') {
+            const r = shop.drawCard(e);
+            if (!r) await sendText(sock, from, '❌ ما عندك حزمة بطاقة — .متجر 3 بـ 45 نقطة: .اشتري 16', msg);
+            else { saveGamePoints(sessionChatId); await sendText(sock, from, r.dup ? `🎴 بطاقة مكررة: *${r.name}* (${r.rarity}) — اتباعت بـ 15 نقطة\n💰 رصيدك: ${r.balance}` : `🎴 بطاقة جديدة: *${r.name}* — ${r.rarity} ✨\nمجموعتك: ${r.total}/${shop.CARDS.length} (.بطاقاتي)`, msg); }
+            return true;
+        }
+        if (command === 'cards') {
+            const cards = Object.entries(e.cards || {});
+            await sendText(sock, from, cards.length ? `🎴 *بطاقاتك* (${cards.length}/${shop.CARDS.length})\n\n${cards.map(([n, r]) => `• ${n} — ${r}`).join('\n')}` : '🎴 لسه ما عندك بطاقات — اشتري حزمة من .متجر 3', msg);
+            return true;
+        }
+        if (command === 'gift') {
+            if (!isGroup) { await sendText(sock, from, '🎁 الهدية في المجموعات: .هدية 50 @زول', msg); return true; }
+            let target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+            const part = (meta?.participants || []).find(x => target && (sameParticipant(x, target) || sameParticipant({ id: x.phoneNumber || x.jid }, target)));
+            if (part) target = part.id;
+            const nums = (String(q).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).match(/\d+/g) || []).map(Number);
+            const amount = nums.find(n => n > 0 && String(n) !== String(target || '').split('@')[0]);
+            if (!target || !amount) { await sendText(sock, from, '❌ مثال: .هدية 50 @زول (أو رد على رسالتو)', msg); return true; }
+            if (sameParticipant(target, { id: sender, participantAlt: msg.key.participantAlt }) || sameParticipant(target, sock.user)) { await sendText(sock, from, '😂 الهدية لزول تاني يا بطل', msg); return true; }
+            const r = shop.transfer(e, getPlayerEntry(sessionChatId, target), amount);
+            if (r.ok) saveGamePoints(sessionChatId);
+            await sock.sendMessage(from, { text: r.ok ? `🎁 أهديت *${r.amount} نقطة* لـ @${target.split('@')[0]} ❤️\n💰 رصيدك: ${r.balance}` : `❌ نقاطك ما بتكفي — رصيدك ${r.balance}`, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+    }
+    // سرقة نقاط المتجر — .اسرق @زول أو رد على رسالتو (مجموعة مفعلة بس؛
+    // البوابة فوق بتسكت غير المفعلة أصلاً). الأداة بتستهلك في المحاولة.
+    if (command === 'stealpoints') {
+        if (!isGroup) { await sendText(sock, from, '🥷 سرقة النقاط في المجموعات بس — .اسرق @زول أو رد على رسالتو', msg); return true; }
+        let target = resolveGroupTarget(msg, q, from, sessionChatId, allJids);
+        if (!target) { await sendText(sock, from, '❌ منشن الزول أو رد على رسالتو: .اسرق @زول', msg); return true; }
+        // وحّد المعرّف مع مشارك المجموعة (LID/رقم) عشان نقاطو تتلقى صح
+        const part = (meta?.participants || []).find(x => sameParticipant(x, target) || sameParticipant({ id: x.phoneNumber || x.jid }, target));
+        if (part) target = part.id;
+        if (sameParticipant(target, { id: sender, participantAlt: msg.key.participantAlt })) { await sendText(sock, from, '😂 تسرق نفسك؟ دي ما سرقة، دي تحويل داخلي', msg); return true; }
+        if (sameParticipant(target, sock.user)) { await sendText(sock, from, '👁️ إيتاشي شايفك... ما بتسرق البوت 😎', msg); return true; }
+        const thiefE = getPlayerEntry(sessionChatId, sender);
+        const targetE = getPlayerEntry(sessionChatId, target);
+        const r = shop.stealPoints(thiefE, targetE, { now: human.nowMs() });
+        if (r.ok) saveGamePoints(sessionChatId);
+        const wait = u => { const m = Math.max(1, Math.ceil((u - human.nowMs()) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} ساعة و${m % 60} دقيقة` : `${m} دقيقة`; };
+        const t = '@' + target.split('@')[0];
+        let text;
+        if (!r.ok && r.reason === 'notool') text = '❌ ما عندك 🥷 أداة سرقة نقاط. اشتريها من .متجر بـ 40 نقطة: .اشتري 8';
+        else if (!r.ok && r.reason === 'cooldown') text = `⏳ إنت في فترة تبريد بعد آخر محاولة — استنى ${wait(r.until)}`;
+        else if (!r.ok && r.reason === 'immune') text = `🛡️ ${t} اتسرق قريب ومحمي هسه — استنى ${wait(r.until)}`;
+        else if (!r.ok) text = `😅 ${t} نقاطو ${r.targetBalance} بس — السرقة من 20 نقطة وفوق. أداتك لسه عندك`;
+        else if (r.outcome === 'blocked') text = `🔐 مانع السرقة صدّها! ${t} كان محمي، والأداة والمانع اتستهلكوا 😎`;
+        else if (r.outcome === 'failed') text = `🚨 اتقبضت! المحاولة فشلت${r.fine ? ` ودفعت غرامة ${r.fine} نقطة لـ ${t}` : ''}\n💰 رصيدك: ${r.balance} نقطة`;
+        else text = `🥷 سرقت *${r.amount} نقطة* من ${t}! 😎\n💰 رصيدك: ${r.balance} — رصيدو: ${r.targetBalance}`;
+        await sock.sendMessage(from, { text, mentions: [target] }, { quoted: msg });
         return true;
     }
     // الأكثر تفاعلاً — .المتصدرين (أعلى 10 رصيداً)
