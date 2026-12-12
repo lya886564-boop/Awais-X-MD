@@ -2798,12 +2798,13 @@ async function fetchIslamicQuizQuestions(n) {
     } catch (e) { console.log('[QUIZ] surah API fail, using local bank'); return null; }
 }
 
-// ── نداء إيتاشي بدون بادئة: "ايتاشي احبك" ──
-// الذكاء بشخصية إيتاشي + سياق المحادثة لو متاح، وإلا ردود محلية حسب النية.
-// المزاج عشوائي كل مرة: خجول / مسخرة خفيفة / واعي.
+// ── نداء لونا بدون بادئة: "لونا احبك" (و"بوت" لسه شغال) ──
+// الذكاء بشخصية لونا + سياق المحادثة لو متاح، وإلا ردود محلية حسب النية.
+// المزاج عشوائي كل مرة: خجولة / مسخرة خفيفة / واعية.
 async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     opts = opts || {};
     const mood = opts.mood || itachiCall.pickMood(opts.random);
+    const called = opts.called || 'لونا';
     let reply = '';
     const apiKey = opts.apiKey !== undefined ? opts.apiKey : (CONFIG.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '');
     const mem = sessionChatId ? aiMemory.loadMemory(sessionChatId, from) : { facts: [], history: [] };
@@ -2817,7 +2818,7 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     };
     if (apiKey) {
         try {
-            reply = await callGemini(apiKey, rest ? `بوت ${rest}` : 'بوت', {
+            reply = await callGemini(apiKey, rest ? `${called} ${rest}` : called, {
                 history: mem.history, temperature: 1.0,
                 systemText: aiMemory.buildSystemText(itachiCall.personalityPrompt(mood, ctx), mem),
                 httpPost: opts.httpPost,
@@ -2829,7 +2830,7 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     reply = String(reply).trim().slice(0, 600);
     if (sessionChatId) {
         try {
-            aiMemory.addTurn(sessionChatId, from, 'user', rest ? `بوت ${rest}` : 'بوت');
+            aiMemory.addTurn(sessionChatId, from, 'user', rest ? `${called} ${rest}` : called);
             aiMemory.addTurn(sessionChatId, from, 'model', reply);
         } catch {}
     }
@@ -3245,7 +3246,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     const menuNumberReply = !hasPrefix && /^\d{1,2}$/.test(cmd)
         && getQuotedText(msg).includes('قائمة بوت إيتاشي')
         && parseInt(cmd, 10) >= 1 && parseInt(cmd, 10) <= MENU_SECTIONS.length;
-    // نداء إيتاشي بدون بادئة (بداية الرسالة بس، وما من البوت نفسه عشان ما يرد على نفسه)
+    // نداء لونا/بوت بدون بادئة (بداية الرسالة بس، وما من البوت نفسه عشان ما يرد على نفسه)
     const itachiParsed = (!hasPrefix && !isFromMe && text) ? itachiCall.parseItachiCall(cmd) : null;
     const replyTrigger = hasPrefix || forwardedChannel || menuNumberReply || !!itachiParsed
         || (!hasPrefix && !isFromMe && !!text && (activeGames.has(from) || aiOn));
@@ -5025,11 +5026,11 @@ async function handleWallpaper(sock, from, msg, q) {
     // ── AUTO SAFETY (group non-admin): الأوامر اللي ما اتنفذت فوق ──
     if (await runAutoSafety()) return true;
 
-    // ── نداء إيتاشي بدون بادئة ──
-    // "ايتاشي" براها أثناء لعبة = تخمين (ممكن تكون الإجابة!)؛ معاها كلام
-    // ("ايتاشي احبك") = نداء، وبيسبق اللعبة والذكاء الدائم — رد واحد بس.
+    // ── نداء لونا بدون بادئة ──
+    // "لونا" براها أثناء لعبة = تخمين (ممكن تكون الإجابة!)؛ معاها كلام
+    // ("لونا احبك") = نداء، وبيسبق اللعبة والذكاء الدائم — رد واحد بس.
     if (itachiParsed && (itachiParsed.rest || !activeGames.has(from))) {
-        await handleItachiCall(sock, from, msg, itachiParsed.rest, sessionChatId);
+        await handleItachiCall(sock, from, msg, itachiParsed.rest, sessionChatId, { called: itachiParsed.called });
         return true;
     }
 
