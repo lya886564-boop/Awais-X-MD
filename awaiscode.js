@@ -2816,14 +2816,13 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
         // اسم واتساب بس: pushName الرسالة دي، وإلا pushName محفوظ من
         // رسالة فاتت لنفس الزول في المجموعة. ما في اسم؟ ما بنخترع ولا رقم.
         name: itachiCall.sanitizeWhatsAppName(msg.pushName) || itachiCall.sanitizeWhatsAppName(savedUser.name),
-        points: sessionChatId ? (getGamePoints(sessionChatId)[senderJid]?.points ?? null) : null,
-        messages: savedUser.count || 0,
+        // ما في عدد رسائل ولا نقاط في سياق الونسة — لونا ما بتحسب رسائل الناس
         isGroup: from.endsWith('@g.us'), recentReplies,
     };
     if (apiKey) {
         try {
             reply = await callGemini(apiKey, rest ? `${called} ${rest}` : called, {
-                history: mem.history, temperature: 1.0,
+                history: mem.history, temperature: 0.6, // إبداع عالي كان بيخترع كلمات باللهجة
                 systemText: aiMemory.buildSystemText(itachiCall.personalityPrompt(mood, ctx), mem),
                 httpPost: opts.httpPost,
             });
@@ -3197,7 +3196,11 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // والمكررة بنفس المعرّف ما تتعد مرتين). الليل وغير المفعلة رجعوا فوق.
     if (isGroup && !isFromMe && msg.message && !human.isStaleWhatsAppMessage(msg.messageTimestamp)
         && Object.keys(msg.message).some(k => !['protocolMessage','reactionMessage','senderKeyDistributionMessage'].includes(k))) {
-        if (activity.recordMessage(getActivityStore(sessionChatId), from, sender, msg.pushName, msg.key.id)) scheduleActivitySave(sessionChatId);
+        if (isOwner) {
+            // رسائل المالك ما بتتعد أبداً (برقمو أو بالـLID مع participantAlt)،
+            // وعدّادو القديم بيتصفّر؛ اسم واتسابو بيفضل، ونقاطو ما بتتلمس.
+            if (activity.excludeUser(getActivityStore(sessionChatId), from, [sender, msg.key.participant, msg.key.participantAlt], msg.pushName)) scheduleActivitySave(sessionChatId);
+        } else if (activity.recordMessage(getActivityStore(sessionChatId), from, sender, msg.pushName, msg.key.id)) scheduleActivitySave(sessionChatId);
     }
     // ناس المجموعة الحالية: عضو حقيقي بمعرّف المنشن، مع نقاطو وعدّاد
     // رسايلو (بنطابق LID/الرقم). بدون بيانات مجموعة: المتعقبين فيها + إنت.
@@ -3215,7 +3218,8 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         return rows.map(r => {
             const e = pick(pts, r.ids) || { points: 0 };
             const u = pick(users, r.ids) || {};
-            return { ...r, entry: e, points: Math.max(0, Math.floor(Number(e.points)) || 0), count: Math.floor(Number(u.count)) || 0, name: u.name || '' };
+            // المالك ما متفاعل: عدّادو القديم ما بيظهر حتى لو لسه ما اتكلم بعد التعديل
+            return { ...r, entry: e, points: Math.max(0, Math.floor(Number(e.points)) || 0), count: r.ids.some(isOwnerJid) ? 0 : Math.floor(Number(u.count)) || 0, name: u.name || '' };
         });
     }
 
@@ -4517,7 +4521,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             target = person.jid;
         }
         const e = person ? person.entry : (getGamePoints(sessionChatId)[sender] || { points: 0 });
-        const msgs = person ? person.count : totalTrackedMessages(sessionChatId, [sender]);
+        const msgs = person ? person.count : (isOwner ? 0 : totalTrackedMessages(sessionChatId, [sender])); // المالك ما بيتحسب
         const now = human.nowMs();
         if (command === 'mycount') {
             if (!isGroup) { await sendText(sock, from, `💬 رسايلك المتعدة في المجموعات: *${msgs} رسالة*`, msg); return true; }
