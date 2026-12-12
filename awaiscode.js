@@ -2892,18 +2892,57 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     const senderJid = msg.key.participant || from;
     const senderIds = msg.key.participant ? [msg.key.participant, msg.key.participantAlt] : [from, msg.key.remoteJidAlt];
     const person = lunaStore.personFor(store, from, senderIds, itachiCall.sanitizeWhatsAppName(msg.pushName));
-    const mem = { history: person ? person.history : [] };
-    const recentReplies = mem.history.filter(h => h.role === 'model').map(h => h.text).slice(-5);
     const groupUsers = sessionChatId && from.endsWith('@g.us') ? activity.usersOf(getActivityStore(sessionChatId), from) : {};
     const savedUser = groupUsers[senderJid] || groupUsers[msg.key.participantAlt] || {};
+    // اسم واتساب بس: pushName الرسالة دي، وإلا pushName محفوظ من
+    // رسالة فاتت لنفس الزول في المجموعة. ما في اسم؟ ما بنخترع ولا رقم.
+    const waName = itachiCall.sanitizeWhatsAppName(msg.pushName) || itachiCall.sanitizeWhatsAppName(person && person.name) || itachiCall.sanitizeWhatsAppName(savedUser.name);
+    // ردود قديمة ملوثة باسم مخترع ما بترجع للتعليمات ولا للذاكرة
+    if (person) person.history = itachiCall.sanitizeLunaHistory(person.history, { name: waName });
+    const mem = { history: person ? person.history : [] };
+    const recentReplies = mem.history.filter(h => h.role === 'model').map(h => h.text).slice(-5);
     const ctx = {
-        // اسم واتساب بس: pushName الرسالة دي، وإلا pushName محفوظ من
-        // رسالة فاتت لنفس الزول في المجموعة. ما في اسم؟ ما بنخترع ولا رقم.
-        name: itachiCall.sanitizeWhatsAppName(msg.pushName) || itachiCall.sanitizeWhatsAppName(person && person.name) || itachiCall.sanitizeWhatsAppName(savedUser.name),
-        // ما في عدد رسائل ولا نقاط في سياق الونسة — لونا ما بتحسب رسائل الناس
-        isGroup: from.endsWith('@g.us'), recentReplies,
+        name: waName,
+        // ما في عدد رسائل ولا نقاط في سياق الونسة
+        isGroup: from.endsWith('@g.us'), recentReplies, senderJid,
+        mentionedJids: getContextInfo(msg)?.mentionedJid || [],
         text: rest, emotion: itachiCall.emotionOf(rest), history: mem.history, quotedText: opts.quotedText || '',
     };
+    const userTextEarly = opts.userText || (rest ? `${called} ${rest}` : called);
+    const finish = async (content, memoryText, quoted = true) => {
+        const sent = await sock.sendMessage(from, content, quoted ? { quoted: msg } : undefined);
+        if (sessionChatId) {
+            try {
+                lunaStore.addExchange(person, userTextEarly, memoryText);
+                if (sent?.key?.id) lunaStore.trackMessage(store, from, sent.key.id, memoryText);
+                lunaStore.save(sessionChatId, store);
+            } catch {}
+        }
+        return memoryText;
+    };
+    // أفعال طبيعية بالكود قبل الذكاء: منشني، تصويت، واختيار افتراضي.
+    // الإيقاف والليل والمجموعة المفعلة والتأخير اتفحصوا في المعالج،
+    // ونداء لونا بكلام بيسبق اللعبة فما بياكل محاولة مسابقة.
+    if (itachiCall.isMentionRequest(rest)) {
+        const target = ctx.isGroup ? itachiCall.mentionTarget(senderJid) : null;
+        if (!target) return finish({ text: itachiCall.addressByName('المنشن الحقيقي في المجموعات فقط، وأنا أراك هنا أصلاً 😄', ctx.name) },
+            itachiCall.addressByName('المنشن الحقيقي في المجموعات فقط، وأنا أراك هنا أصلاً 😄', ctx.name));
+        const text = `${target.token} حضرت، لا تقلق، لم أنسك 😏`;
+        return finish({ text, mentions: [target.jid] }, text);
+    }
+    const poll = itachiCall.parseLunaPoll(rest);
+    if (poll) {
+        if (poll.missing) {
+            const text = 'اكتب السؤال والخيارات هكذا: لونا اعملي تصويت من الأفضل؟ | إيتاشي | مادارا';
+            return finish({ text }, text);
+        }
+        return finish({ poll: { name: poll.name, values: poll.values, selectableCount: 1 } }, `أنشأت تصويتاً: ${poll.name}`, false);
+    }
+    const choice = itachiCall.hypotheticalChoice(rest, ctx, opts.random);
+    if (choice) {
+        const text = itachiCall.addressByName(choice.text, ctx.name);
+        return finish(choice.mentions.length ? { text, mentions: choice.mentions } : { text }, text);
+    }
     // زهج حقيقي لكل محادثة+مرسل: تكرار/إغراق/إهانات. لو زهجت، رسالة
     // إنجليزية ساخرة واحدة بس فيها "افهم"، وبعدها بترجع عربي طوالي.
     const senderKey = msg.key.participantAlt || senderJid;
@@ -2932,7 +2971,11 @@ async function handleItachiCall(sock, from, msg, rest, sessionChatId, opts) {
     if (!fixed && !annoy.annoyed && (recentReplies.includes(String(reply).trim()) || bareRecent.includes(String(reply).trim()))) reply = ''; // كرر نفسو؟ الاحتياطي أجدد
     if (!reply) reply = itachiCall.localReply(rest, mood, opts.random, [...recentReplies, ...bareRecent]);
     reply = itachiCall.addressByName(String(reply).trim().slice(0, 600), ctx.name);
-    const sent = await sock.sendMessage(from, { text: reply }, { quoted: msg });
+    // مرات منشن حقيقي مع السخرية في المجموعة (28% من ردود المسخرة)
+    const sarcTarget = itachiCall.shouldSarcasticMention({ isGroup: ctx.isGroup, mood, emotion: ctx.emotion, fixed: !!fixed, annoyed: annoy.annoyed, random: opts.mentionRandom || opts.random })
+        ? itachiCall.mentionTarget(senderJid) : null;
+    if (sarcTarget && !reply.includes(sarcTarget.token)) reply = `${sarcTarget.token} ${reply}`;
+    const sent = await sock.sendMessage(from, sarcTarget ? { text: reply, mentions: [sarcTarget.jid] } : { text: reply }, { quoted: msg });
     if (sessionChatId) {
         try {
             lunaStore.addExchange(person, userText, reply);

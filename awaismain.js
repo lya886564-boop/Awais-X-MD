@@ -33,6 +33,7 @@ const {
 } = require('./awaiscode');
 const { cleanPhone } = require('./lib/env');
 const human = require('./lib/human-behavior'); // نوم واتساب 21:00–04:00 CAT + استثناء رمضان
+const { participantJid } = require('./lib/activity'); // مشارك نص أو كائن (رقم/LID)
 
 // ── Mode: telegram | terminal | web ──
 const _rawMode = String(process.env.BOT_MODE || 'telegram').toLowerCase();
@@ -948,7 +949,9 @@ The bot keeps trying and comes back by itself.
                 const meta = await this.sock.groupMetadata(update.id);
                 const wImg = settings.botImg || getBotImg();
 
-                for (const p of update.participants) {
+                for (const rawP of update.participants || []) {
+                    const p = participantJid(rawP);
+                    if (!p) continue;
                     const name = p.split('@')[0];
 
                     if (update.action === 'add' && settings.welcome) {
