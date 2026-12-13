@@ -8,7 +8,7 @@ import { isNight, restoreSession } from '../src/whatsapp.js';
 
 let pass=0, fail=0;
 const t=(name,cond)=>{ cond?pass++:(fail++,console.log('FAIL',name)); };
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'claus-'));
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'obito-'));
 const store=new Store(dir);
 let prompts=[];
 const ai=async p=>{prompts.push(p); return 'رأيي مختلف، وبدافع عنه 🥰😍';};

@@ -1,4 +1,4 @@
-// Clean, original, lightweight Arabic features. No original Claus plugin code,
+// Clean, original, lightweight Arabic features. No copied plugin code,
 // no embedded keys, no unofficial download/AI APIs, no eval/exec.
 import crypto from 'node:crypto';
 import { config } from './config.js';

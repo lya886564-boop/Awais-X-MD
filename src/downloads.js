@@ -125,7 +125,7 @@ async function pinnedLookup(hostname, lookupFn) {
 function realTransport(url, { lookup, timeoutMs }) {
   return new Promise((resolve, reject) => {
     const req = https.request(url, { method:'GET', lookup, servername:url.hostname,
-      headers:{ 'user-agent':'claus-clean/1.0', accept:'*/*' } }, res =>
+      headers:{ 'user-agent':'obito-uchiha-bot/1.0', accept:'*/*' } }, res =>
       resolve({ status:res.statusCode, headers:res.headers, body:res }));
     req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
     req.on('error', reject); req.end();

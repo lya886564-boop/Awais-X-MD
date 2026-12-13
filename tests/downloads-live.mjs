@@ -25,7 +25,7 @@ async function run(d, label) {
 if (await run(createDownloader(), 'production')) {
   console.log('sandbox fake DNS detected; content-only recheck (SSRF path covered by harness)');
   const transport = async url => {
-    const r = await fetch(url, { redirect:'manual', headers:{ 'user-agent':'claus-clean/1.0' } });
+    const r = await fetch(url, { redirect:'manual', headers:{ 'user-agent':'obito-uchiha-bot/1.0' } });
     return { status:r.status, headers:Object.fromEntries(r.headers), body:r.body };
   };
   await run(createDownloader({ transport, lookupFn: async () => [{ address:'93.184.216.34', family:4 }] }), 'content-only');

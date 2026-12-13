@@ -2,6 +2,7 @@
 export const PERSONA_NAME_PLACEHOLDER = 'لونا';
 export const config = {
   personaName: process.env.PERSONA_NAME || PERSONA_NAME_PLACEHOLDER,
+  ownerName: 'Obito Uchiha',
   ownerNumber: '249120591509',
   developerName: 'Obito Uchiha',
   developerNumber: '249120591509',
