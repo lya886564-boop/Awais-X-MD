@@ -38,6 +38,10 @@ const lunaFact = require('./lib/luna-factcheck');
 const lunaSpelling = require('./lib/luna-spelling');
 const lunaPlus = require('./lib/luna-plus');
 const tempAdmin = require('./lib/temp-admin');
+const ownerIdentity = require('./lib/owner-identity');
+const atlasExtra = require('./lib/atlas-extra');
+const atlasDl = require('./lib/atlas-download');
+const lunaPresenceReserved = new Map(); // حجز حضور داخل العملية: سباق حفظ الملف ما بيمسحو
 const design = require('./lib/design');
 const { createFootballDetail } = require('./lib/football-detail');
 const { createMax } = require('./lib/max');
@@ -235,7 +239,7 @@ function smallCaps(t) {
 const MENU_SECTIONS = [
     ["عام", ["القائمة","مساعدة","معلومات","عن_البوت","القوانين","نكتة","اقتباس","الوقت","التاريخ","تغيير_الصورة","المالك","السكربت","الدعم"]],
     ["يوتيوب", ["تحميل_صوت","أغنية","كلمات","فيديو","تحميل_فيديو"]],
-    ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
+    ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير","بنترست"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
     ["أدوات_المطور", ["تصفح","جوجل","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","رمضان","مسابقة_دينية","أذكار","قصص_الانبياء","قصة","السيرة"]],
@@ -248,7 +252,7 @@ const MENU_SECTIONS = [
     ["ألعاب", ["لغز","رقم","حجر","بنك","متجر","اشتري","حقيبتي","تلميح","افتح","اسرق","أداة سرقة نقاط","تسريع","يومي","اشتغل","اصطاد","تعدين","هدية","المتفاعلين","بروفايل","إنجازات","رسايلي","عشوائي","المتصدرين","مسخرة"]],
     ["فعاليات", ["فعاليات","فعاليات ايموجي","فعاليات سباق كتابة","فعاليات شفرة","فعاليات ذاكرة"]],
     ["رياضة", ["مباريات","مباراة","قون","اهداف","تشكيلة","تبديلات","كروت","احصائيات_المباراة","ترتيب_الدوري","جدول","شعار"]],
-    ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب"]],
+    ["صور", ["صورة_شاب","صورة_فتاة","صورة_ثنائية","صورة_أنمي","صورة_عشوائية","خلفية","قطة","كلب","شعار_نصي","بطاقة_اقتباس","نص_على_صورة","صورة","تفاعل","سيارات_لعبة","قص_ملصق","جيف","بحث_يوتيوب"]],
     ["الذكاء_الاصطناعي", ["جيمناي","ذكاء","اسأل","تخيل","تذكر","ذاكرة","طقس","طقس_3","الصلاة_التالية","أخبار","عملات_رقمية","تحويل_عملات","دولار","تعريب","تعريب_لعبة"]],
     ["ماكس", ["غياب","رجعت","ملاحظة","ملاحظاتي","مهمة","مهامي","تمت","دخل","صرف","ميزانيتي","بعثات","مكافأة_البعثات","تبني","حيواني","اطعم","rpg","اكس_او","حركة","مشنقة","حرف","وحدات","عمر","نسبة","عد_كلمات"]],
     ["وسائط_ماكس", ["ملصق_لصورة","لقطة_فيديو","استخراج_صوت","معلومات_وسائط","تأثير_صورة","تأثير_صوت","ملصق_نص","تلجرام","رد_محفوظ","الردود_المحفوظة","كتم_مجدول","المجدول"]],
@@ -371,6 +375,23 @@ function sniffAudio(b) {
 
 const fmtMin = s => Math.round(s / 60);
 
+// احتياطي Atlas (lib/atlas-download.js): بعد فشل المسار الحالي بس، ومو
+// للمحتوى الخاص/المباشر/الطويل/غير الموجود. الفشل هنا يرجع null بهدوء.
+async function atlasYtFallback(kind, url, res) {
+    const code = res && res.error && res.error.code;
+    if (['PRIVATE_OR_RESTRICTED','TOO_LONG','LIVE_NOT_SUPPORTED','INVALID_URL','NOT_FOUND_OR_UNAVAILABLE','TOO_LARGE'].includes(code)) return null;
+    try { ytLog('atlas fallback: بدء'); return await atlasDl.youtube(kind, url); }
+    catch (e) { ytLog('atlas fallback fail: ' + (e.code || e.message)); return null; }
+}
+async function sendAtlasItems(sock, from, msg, result, label) {
+    for (const item of result.items) {
+        const caption = `✅ ${label}${result.title ? `\n${result.title}` : ''}\n${CONFIG.POWERED_BY}`;
+        await sock.sendMessage(from, item.kind === 'video'
+            ? { video: item.buffer, mimetype: item.mimetype, caption }
+            : { image: item.buffer, caption }, { quoted: msg });
+    }
+}
+
 async function songDownload(sock, from, msg, query, mode) {
     if (ytActive >= CONFIG.YT_MAX_ACTIVE) {
         await sendText(sock, from, '⏳ البوت مشغول حالياً، حاول مرة أخرى بعد قليل.', msg);
@@ -388,7 +409,8 @@ async function songDownload(sock, from, msg, query, mode) {
         }
 
         await sendText(sock, from, `📥 جارٍ التحميل...\n*${info.title || 'صوت'}*`, msg);
-        const res = await yt.download('audio', info.url, ytLog);
+        let res = await yt.download('audio', info.url, ytLog);
+        if (!res || !res.ok || !res.buffer) res = (await atlasYtFallback('audio', info.url, res)) || res;
         if (!res || !res.ok || !res.buffer) {
             console.log('[YT] audio fail:', ((res && res.errorMessages) || []).join(' | '));
             await sendText(sock, from, (res && res.error && res.error.messageAr) || '❌ فشل التحميل، حاول مرة أخرى بعد قليل.', msg);
@@ -458,7 +480,8 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
         }
 
         await sendText(sock, from, `📥 جارٍ تحميل الفيديو (لحدي ${VIDEO_QUALITY_LABEL[quality]}، الفعلية بتظهر مع الملف)...\n*${info.title || 'فيديو'}*`, msg);
-        const res = await yt.download('video', info.url, ytLog, quality);
+        let res = await yt.download('video', info.url, ytLog, quality);
+        if (!res || !res.ok || !res.buffer) res = (await atlasYtFallback('video', info.url, res)) || res;
         if (!res || !res.ok || !res.buffer) {
             console.log('[YT] video fail:', ((res && res.errorMessages) || []).join(' | '));
             await sendText(sock, from, (res && res.error && res.error.messageAr) || '❌ فشل التحميل، حاول مرة أخرى بعد قليل.', msg);
@@ -510,6 +533,8 @@ async function instaDownload(sock, from, msg, url) {
     }
 
     if (!mediaList?.length) {
+        try { await sendAtlasItems(sock, from, msg, await atlasDl.instagram(url), 'إنستغرام'); return; }
+        catch (e) { console.log('[ATLAS-DL] instagram', e.code || e.message); }
         await sendText(sock, from, '❌ فشل التحميل! استخدم رابط منشور عام.', msg);
         return;
     }
@@ -1347,7 +1372,8 @@ function fmtDurationAr(ms) {
 // نطق نص عربي رسالة صوتية (Google TTS) — .صوت ولونا قولي بصوتك
 async function sendTts(sock, from, msg, q) {
     try {
-        const text = q.slice(0, 600);
+        const ttsParsed = atlasExtra.parseTtsLang(q);
+        const text = (ttsParsed.text || q).slice(0, 600);
         const words = text.split(/\s+/);
         const chunks = [];
         let cur = '';
@@ -1358,7 +1384,7 @@ async function sendTts(sock, from, msg, q) {
         if (cur) chunks.push(cur);
         const bufs = [];
         for (const c of chunks) {
-            const r = await axios.get(`https://translate.googleapis.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(c)}&tl=ar&client=tw-ob`, { ...AX, responseType: 'arraybuffer', timeout: 15000 });
+            const r = await axios.get(atlasExtra.ttsUrl(c, ttsParsed.code || 'ar'), { ...AX, responseType: 'arraybuffer', timeout: 15000 });
             const b = Buffer.from(r.data);
             if (b.length > 1000) bufs.push(b);
         }
@@ -3656,14 +3682,18 @@ async function lunaSchedulerTick(sessions, opts) {
             for (const jid of groups) {
                 if (store.stoppedChats.includes(jid) || activeGames.has(jid)) continue;
                 const g = lunaStore.groupState(store, jid);
-                if ((g.autoLockUntil || 0) > now || !lunaPlus.shouldPresence(g, now, rnd)) continue;
+                const chatMsgs = lunaStore.chatMessages(store, jid, now);
+                const lastLunaAt = Math.max(0, ...((store.messages || {})[jid] || []).map(m => m.at || 0));
+                if ((g.autoLockUntil || 0) > now || !lunaPlus.shouldPresence(g, now, rnd, { messages: chatMsgs, lastLunaAt, reservedAt: lunaPresenceReserved.get(id+'|'+jid) || 0 })) continue;
+                const pLine = lunaPlus.presenceLine(chatMsgs, rnd); if (!pLine) continue;
                 let meta; try { meta = await sock.groupMetadata(jid); } catch { continue; }
                 if (meta.announce) continue;
                 const members = new Map();
                 for (const x of (meta.participants||[]).filter(x=>!lunaIsBot(sock,x))) for (const id of lunaIdsOf(x)) members.set(id,lunaStore.normId(x.id));
                 const mentions=[...new Set((g.recent||[]).map(x=>members.get(lunaStore.normId(x))).filter(Boolean))].slice(0,2);
-                g.lastPresenceAt=now; g.presenceCount=g.humanCount||0; dirty=true;
-                try { await sock.sendMessage(jid,{text:`${mentions.map(j=>'@'+j.split('@')[0]).join(' ')}${mentions.length?'\\n':''}${lunaPlus.PRESENCE_LINES[Math.floor(rnd()*lunaPlus.PRESENCE_LINES.length)%lunaPlus.PRESENCE_LINES.length]}`,mentions}); } catch {}
+                lunaPresenceReserved.set(id+'|'+jid, now); // الحجز قبل الإرسال والحفظ فوراً
+                g.lastPresenceAt=now; g.presenceCount=g.humanCount||0; dirty=true; lunaStore.save(id, store);
+                try { await sock.sendMessage(jid,{text:`${mentions.map(j=>'@'+j.split('@')[0]).join(' ')}${mentions.length?'\\n':''}${pLine}`,mentions}); } catch {}
                 break;
             }
         }
@@ -3883,6 +3913,7 @@ const MAX_ALIASES = {
     'إلغاء_مشنقة': 'الغاء_مشنقة', 'إلغاء_مجدول': 'الغاء_مجدول', 'أطعم': 'اطعم', 'إضافة_عضو': 'اضافة_عضو',
     'تأثير_صوره': 'تأثير_صورة', 'معلومات_الوسائط': 'معلومات_وسائط', 'مكافاه_البعثات': 'مكافأة_البعثات',
     'ار_بي_جي': 'rpg', 'طقس_ثلاثة': 'طقس_3', 'الصلاه_التاليه': 'الصلاة_التالية', 'صلاة_تالية': 'الصلاة_التالية',
+    'صناعة_شعار': 'شعار_نصي', 'شعار_اسم': 'شعار_نصي', 'اقتباس_صورة': 'بطاقة_اقتباس', 'ميم_صورتي': 'نص_على_صورة',
     'تحميل_تلجرام': 'تلجرام', 'تيليجرام': 'تلجرام', 'تعريب_لعبه': 'تعريب_لعبة', 'ملصق_نص_متحرك': 'ملصق_نص',
 };
 
@@ -3907,6 +3938,11 @@ async function handleMaxCommand(c) {
     };
     const result = async (r, okText) => { await say(r && r.ok && okText ? okText : ((r && r.text) || '❌ ما تم.')); return true; };
 
+    if (cmd === 'مغادرة_المجموعة' || cmd === 'اطلع') { // Atlas leave: مالك بس
+        if (await ownerOnly()) return true;
+        if (!isGroup) { await say('❌ ده للمجموعات بس.'); return true; }
+        await say('🌙 تمام، طالع من المجموعة.'); await sock.groupLeave(from); return true;
+    }
     // ── إدارة البوت (مالك) ──
     if (cmd === 'حظر_بوت' || cmd === 'فك_حظر' || cmd === 'موثوق' || cmd === 'حذف_موثوق') {
         if (await ownerOnly()) return true;
@@ -4045,15 +4081,42 @@ async function handleMaxCommand(c) {
     }
 
     // ── وسائط حقيقية ──
-    if (['ملصق_لصورة', 'لقطة_فيديو', 'استخراج_صوت', 'معلومات_وسائط', 'تأثير_صورة', 'تأثير_صوت', 'ملصق_نص'].includes(cmd)) {
+    if (['ملصق_لصورة', 'لقطة_فيديو', 'استخراج_صوت', 'معلومات_وسائط', 'تأثير_صورة', 'تأثير_صوت', 'ملصق_نص', 'شعار_نصي', 'بطاقة_اقتباس', 'نص_على_صورة'].includes(cmd)) {
         return maxWithMedia(sock, from, msg, async () => {
             if (cmd === 'ملصق_نص') {
                 if (!String(q || '').trim()) { await say('❌ مثال: .ملصق_نص ايتاشي'); return; }
                 await sock.sendMessage(from, { sticker: await MAX_DEPS.media.animatedTextSticker(q.trim()) }, { quoted: msg });
                 return;
             }
+            if (cmd === 'شعار_نصي') {
+                const styles = { 'نيون': 'neon', 'نار': 'fire', 'ناري': 'fire', 'جليد': 'ice', 'ثلج': 'ice', 'ذهبي': 'gold', 'ذهب': 'gold', 'بنفسجي': 'violet' };
+                let rest = String(q || '').trim();
+                const first = rest.split(/\s+/)[0];
+                const style = styles[first] || 'neon';
+                if (styles[first]) rest = rest.slice(first.length).trim();
+                const [name, ...tag] = rest.split('|').map(x => x.trim());
+                if (!name) { await say('❌ مثال: .شعار_نصي نيون لونا | أسطورة المجموعة\nالأنماط: نيون، نار، جليد، ذهبي، بنفسجي'); return; }
+                await sock.sendMessage(from, { image: await MAX_DEPS.media.logoImage(name, { style, tagline: tag.join(' | ') }), mimetype: 'image/png', caption: '✅ شعار ' + name }, { quoted: msg });
+                return;
+            }
+            if (cmd === 'بطاقة_اقتباس') {
+                const input = String(q || '').trim() || getQuotedText(msg);
+                if (!input) { await say('❌ مثال: .بطاقة_اقتباس الصمت أبلغ من الكلام | لونا\nأو رد على رسالة بالأمر.'); return; }
+                const [text, ...author] = input.split('|').map(x => x.trim());
+                await sock.sendMessage(from, { image: await MAX_DEPS.media.quoteCard(text, { author: author.join(' | ') }), mimetype: 'image/png', caption: '✅ بطاقة اقتباس' }, { quoted: msg });
+                return;
+            }
             const m = await maxGetMedia(sock, from, msg);
             if (!m.buffer) { await say('❌ رد على الوسائط بالأمر، أو ابعتها والأمر في تعليقها.'); return; }
+            if (cmd === 'نص_على_صورة') {
+                if (!['image', 'sticker'].includes(m.kind)) { await say('❌ رد على صورة بالأمر .نص_على_صورة'); return; }
+                const parts = String(q || '').split('|').map(x => x.trim());
+                if (!parts.some(Boolean)) { await say('❌ مثال: .نص_على_صورة لما البوت يصحى | المجموعة كلها تصحى'); return; }
+                const top = parts.length > 1 ? parts[0] : '';
+                const bottom = parts.length > 1 ? parts.slice(1).join(' | ') : parts[0];
+                await sock.sendMessage(from, { image: await MAX_DEPS.media.memeImage(m.buffer, { top, bottom }), mimetype: 'image/png', caption: '✅ ميم صورتك' }, { quoted: msg });
+                return;
+            }
             if (cmd === 'ملصق_لصورة') {
                 if (m.kind !== 'sticker') { await say('❌ رد على ملصق بالأمر .ملصق_لصورة'); return; }
                 await sock.sendMessage(from, { image: await MAX_DEPS.media.stickerToPng(m.buffer), mimetype: 'image/png', caption: '✅ صورة الملصق' }, { quoted: msg });
@@ -4085,6 +4148,42 @@ async function handleMaxCommand(c) {
                 await sock.sendMessage(from, { audio: await MAX_DEPS.media.audioEffect(m.buffer, eff, opts), mimetype: 'audio/mpeg', fileName: 'itachi-effect.mp3', ptt: false }, { quoted: msg });
             }
         });
+    }
+
+    // ── Atlas خفيف (إعادة تنفيذ MIT): انظر lib/atlas-extra.js ──
+    if (['قص_ملصق','جيف','تفاعل','تفاعلات','صورة','بحث_يوتيوب','خلط_رموز','سيارات_لعبة'].includes(cmd)) {
+        try {
+            if (cmd === 'تفاعلات') { await say(atlasExtra.reactionListText('.')); return true; }
+            if (cmd === 'قص_ملصق' || cmd === 'جيف') return maxWithMedia(sock, from, msg, async () => {
+                const m = await maxGetMedia(sock, from, msg);
+                if (!m.buffer) { await say('❌ رد على الوسائط بالأمر.'); return; }
+                if (cmd === 'قص_ملصق') await sock.sendMessage(from, { sticker: await atlasExtra.cropSticker(m.buffer) }, { quoted: msg });
+                else await sock.sendMessage(from, { video: await atlasExtra.toGifMp4(m.buffer), gifPlayback: true, caption: '✅ جيف' }, { quoted: msg });
+            });
+            if (cmd === 'تفاعل') {
+                if (!String(q||'').trim()) { await say(atlasExtra.reactionListText('.')); return true; }
+                const r = await atlasExtra.fetchReaction(q.trim());
+                await sock.sendMessage(from, { video: await atlasExtra.toGifMp4(r.buffer), gifPlayback: true, caption: r.captionAr }, { quoted: msg }); return true;
+            }
+            if (cmd === 'صورة') {
+                if (!String(q||'').trim()) { await say('❌ مثال: .صورة قطة'); return true; }
+                const list = await atlasExtra.imageSearch(await translateToEn(q.trim()));
+                if (!list.length) { await say('❌ ما لقيت صورة مرخصة لده.'); return true; }
+                const i = list[Math.floor(Math.random()*list.length)];
+                await sock.sendMessage(from, { image: { url: i.url }, caption: `🖼️ ${q.trim()}\n${atlasExtra.imageCreditAr(i)}` }, { quoted: msg }); return true;
+            }
+            if (cmd === 'سيارات_لعبة') { const i = await atlasExtra.toyCarImage();
+                await sock.sendMessage(from, { image: { url: i.url }, caption: i.captionAr }, { quoted: msg }); return true; }
+            if (cmd === 'بحث_يوتيوب') {
+                if (!String(q||'').trim()) { await say('❌ مثال: .بحث_يوتيوب ايتاشي'); return true; }
+                await say(atlasExtra.youtubeSearchText(await yt.search(q.trim()))); return true;
+            }
+            if (cmd === 'خلط_رموز') {
+                if (!String(q||'').trim()) { await say('❌ مثال: .خلط_رموز 😀+🔥'); return true; }
+                const r = await atlasExtra.emojiMix(q.trim());
+                await sock.sendMessage(from, { sticker: await atlasExtra.cropSticker(r.buffer) }, { quoted: msg }); return true;
+            }
+        } catch (e) { await say('❌ ' + ((e && e.message) || 'ما تمت هسه، جرب تاني')); return true; }
     }
 
     // ── إدارة ناقصة عملية ──
@@ -4309,7 +4408,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
         const d = n.split('@')[0];
         return d === OWNER_NUMBER || d === '0' + OWNER_NUMBER.slice(3);
     };
-    let isOwner = isFromMe || isOwnerJid(sender) || isOwnerJid(msg.key.participant) || isOwnerJid(msg.key.participantAlt);
+    let isOwner = isFromMe || ownerIdentity.messageOwner(msg, sender, OWNER_NUMBER); // يشمل remoteJidAlt لخاص LID
     // A message is a command ONLY if it starts with the prefix (default "."). Before, the first character was cut
     // off blindly, so normal chat like "Hai" ran the AI command ("ai") and "Evening" ran the view-once unlock.
     // بادئة الجلسة (ماكس) + النقطة دائماً احتياطياً عشان المالك ما يقفل نفسو
@@ -4320,7 +4419,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     let command = (args[0] || '').toLowerCase();
     const ARABIC_COMMANDS = {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
-        'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
+        'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire','بنترست':'pinterest','بينترست':'pinterest','بينتيريست':'pinterest',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','اختر':'pick','اختار':'pick','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse','جوجل':'google','بحث':'google','google':'google',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','أذكار':'adhkar','اذكار':'adhkar','مسابقة_دينية':'islamicquiz','مسابقة_اسلامية':'islamicquiz','اسئلة_دينية':'islamicquiz','أسئلة_دينية':'islamicquiz','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','رمضان':'ramadan','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
@@ -4834,6 +4933,18 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     // لوحة تحكم لونا: رقم البوت والمالك 0120591509 بس (isOwner)، وفي
     // الخاص بس. نص واتساب عادي، بلا أرقام أو معرّفات أو محتوى ذاكرة.
     if (command === 'lunapanel') {
+        // الشخصيات بس للمالك في الخاص والمجموعة المفعلة (البوت صامت في غير
+        // المفعلة قبل هنا)؛ باقي اللوحة خاصة وما بتتكشف في مجموعة.
+        const pcGroup = lunaPlus.parsePersonaCommand(q);
+        if (pcGroup && !/@(s\.whatsapp\.net|lid)$/.test(from)) {
+            const lsG = lunaStore.settingsOf(lunaData);
+            if (pcGroup.type === 'set') { lsG.persona = pcGroup.persona.key; lunaData.settings = lsG; lunaStore.save(sessionChatId, lunaData);
+                await sendText(sock, from, `🌙 تمام، صارت شخصية لونا: ${pcGroup.persona.icon} ${pcGroup.persona.name}.`, msg); }
+            else if (pcGroup.type === 'list') await sendText(sock, from, '🌙 شخصيات لونا:\n' + lunaPlus.PERSONAS.map(x => `${x.icon} .لونا كوني ${x.name}`).join('\n'), msg);
+            else if (pcGroup.type === 'status') await sendText(sock, from, `🌙 الشخصية الحالية: ${lunaPlus.personaOf(lsG.persona).name}.`, msg);
+            else await sendText(sock, from, 'الشخصية دي ما من العشر. اكتب .لونا الشخصيات', msg);
+            return true;
+        }
         if (!/@(s\.whatsapp\.net|lid)$/.test(from)) { await sendText(sock, from, '🔒 لوحة لونا في الخاص بس.', msg); return true; }
         const sub = String(q || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/_/g, ' ')
             .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
@@ -5390,8 +5501,19 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             const d = r.data?.result || r.data?.data;
             const video = d?.video || d?.play || d?.url;
             if (video) await sock.sendMessage(from, { video: { url: video }, caption: `✅ تيك توك\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-            else await sendText(sock, from, '❌ فشل التحميل', msg);
-        } catch (e) { await sendText(sock, from, `❌ ${e.message}`, msg); }
+            else throw new Error('current tiktok empty');
+        } catch (e) {
+            try { await sendAtlasItems(sock, from, msg, await atlasDl.tiktok(q), 'تيك توك'); }
+            catch (e2) { await sendText(sock, from, '❌ فشل التحميل! استخدم رابط فيديو عام.', msg); }
+        }
+        return true;
+    }
+    if (command === 'pinterest' || command === 'pin') {
+        if (!q) { await sendText(sock, from, '❌ أرسل رابط بنترست\nمثال: .بنترست https://www.pinterest.com/pin/123/', msg); return true; }
+        try {
+            await react(sock, msg, '📥');
+            await sendAtlasItems(sock, from, msg, await atlasDl.pinterest(q), 'بنترست');
+        } catch (e) { await sendText(sock, from, '❌ فشل التحميل! استخدم رابط منشور عام.', msg); }
         return true;
     }
     if (command === 'facebook' || command === 'fb') {
