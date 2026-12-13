@@ -40,6 +40,7 @@ const lunaPlus = require('./lib/luna-plus');
 const tempAdmin = require('./lib/temp-admin');
 const ownerIdentity = require('./lib/owner-identity');
 const atlasExtra = require('./lib/atlas-extra');
+const atlasDl = require('./lib/atlas-download');
 const lunaPresenceReserved = new Map(); // حجز حضور داخل العملية: سباق حفظ الملف ما بيمسحو
 const design = require('./lib/design');
 const { createFootballDetail } = require('./lib/football-detail');
@@ -238,7 +239,7 @@ function smallCaps(t) {
 const MENU_SECTIONS = [
     ["عام", ["القائمة","مساعدة","معلومات","عن_البوت","القوانين","نكتة","اقتباس","الوقت","التاريخ","تغيير_الصورة","المالك","السكربت","الدعم"]],
     ["يوتيوب", ["تحميل_صوت","أغنية","كلمات","فيديو","تحميل_فيديو"]],
-    ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير"]],
+    ["التنزيلات", ["انستغرام","تيك_توك","فيسبوك","تويتر","ميديافاير","بنترست"]],
     ["أدوات_الدراسة", ["فتح_pdf","قفل_pdf","فتح_zip","قفل_zip","نص_إلى_ملف","ملف_إلى_نص","دمج_pdf","صورة_إلى_pdf","pdf_إلى_صورة","ضغط","حاسبة","ترجمة","قاموس","ويكيبيديا"]],
     ["أدوات_المطور", ["تصفح","جوجل","استخراج_موقع","لقطة_موقع","معلومات_نطاق","فحص_ip","فحص_رقم","فحص_الاتصال","مدة_التشغيل","تنظيف_الرام","إحصائيات","تذكير","ترميز","فك_الترميز","بصمة","معرف","كلمة_مرور","رمز_qr","رابط_مختصر","غيت_هب"]],
     ["إسلاميات", ["القرآن","سورة","آية","قائمة_السور","يس","الملك","الرحمن","الكهف","الواقعة","الإخلاص","الفاتحة","الناس","الفلق","صوت_القرآن","حديث","دعاء","تسبيح","مواقيت","رمضان","مسابقة_دينية","أذكار","قصص_الانبياء","قصة","السيرة"]],
@@ -374,6 +375,23 @@ function sniffAudio(b) {
 
 const fmtMin = s => Math.round(s / 60);
 
+// احتياطي Atlas (lib/atlas-download.js): بعد فشل المسار الحالي بس، ومو
+// للمحتوى الخاص/المباشر/الطويل/غير الموجود. الفشل هنا يرجع null بهدوء.
+async function atlasYtFallback(kind, url, res) {
+    const code = res && res.error && res.error.code;
+    if (['PRIVATE_OR_RESTRICTED','TOO_LONG','LIVE_NOT_SUPPORTED','INVALID_URL','NOT_FOUND_OR_UNAVAILABLE','TOO_LARGE'].includes(code)) return null;
+    try { ytLog('atlas fallback: بدء'); return await atlasDl.youtube(kind, url); }
+    catch (e) { ytLog('atlas fallback fail: ' + (e.code || e.message)); return null; }
+}
+async function sendAtlasItems(sock, from, msg, result, label) {
+    for (const item of result.items) {
+        const caption = `✅ ${label}${result.title ? `\n${result.title}` : ''}\n${CONFIG.POWERED_BY}`;
+        await sock.sendMessage(from, item.kind === 'video'
+            ? { video: item.buffer, mimetype: item.mimetype, caption }
+            : { image: item.buffer, caption }, { quoted: msg });
+    }
+}
+
 async function songDownload(sock, from, msg, query, mode) {
     if (ytActive >= CONFIG.YT_MAX_ACTIVE) {
         await sendText(sock, from, '⏳ البوت مشغول حالياً، حاول مرة أخرى بعد قليل.', msg);
@@ -391,7 +409,8 @@ async function songDownload(sock, from, msg, query, mode) {
         }
 
         await sendText(sock, from, `📥 جارٍ التحميل...\n*${info.title || 'صوت'}*`, msg);
-        const res = await yt.download('audio', info.url, ytLog);
+        let res = await yt.download('audio', info.url, ytLog);
+        if (!res || !res.ok || !res.buffer) res = (await atlasYtFallback('audio', info.url, res)) || res;
         if (!res || !res.ok || !res.buffer) {
             console.log('[YT] audio fail:', ((res && res.errorMessages) || []).join(' | '));
             await sendText(sock, from, (res && res.error && res.error.messageAr) || '❌ فشل التحميل، حاول مرة أخرى بعد قليل.', msg);
@@ -461,7 +480,8 @@ async function ytVideoDownload(sock, from, msg, query, mode) {
         }
 
         await sendText(sock, from, `📥 جارٍ تحميل الفيديو (لحدي ${VIDEO_QUALITY_LABEL[quality]}، الفعلية بتظهر مع الملف)...\n*${info.title || 'فيديو'}*`, msg);
-        const res = await yt.download('video', info.url, ytLog, quality);
+        let res = await yt.download('video', info.url, ytLog, quality);
+        if (!res || !res.ok || !res.buffer) res = (await atlasYtFallback('video', info.url, res)) || res;
         if (!res || !res.ok || !res.buffer) {
             console.log('[YT] video fail:', ((res && res.errorMessages) || []).join(' | '));
             await sendText(sock, from, (res && res.error && res.error.messageAr) || '❌ فشل التحميل، حاول مرة أخرى بعد قليل.', msg);
@@ -513,6 +533,8 @@ async function instaDownload(sock, from, msg, url) {
     }
 
     if (!mediaList?.length) {
+        try { await sendAtlasItems(sock, from, msg, await atlasDl.instagram(url), 'إنستغرام'); return; }
+        catch (e) { console.log('[ATLAS-DL] instagram', e.code || e.message); }
         await sendText(sock, from, '❌ فشل التحميل! استخدم رابط منشور عام.', msg);
         return;
     }
@@ -4397,7 +4419,7 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
     let command = (args[0] || '').toLowerCase();
     const ARABIC_COMMANDS = {
         'القائمة':'menu','مساعدة':'help','معلومات':'info','عن_البوت':'about','القوانين':'rules','نكتة':'joke','اقتباس':'quote','الوقت':'time','التاريخ':'date','تغيير_الصورة':'setimage','المالك':'owner','السكربت':'script','الدعم':'support',
-        'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire',
+        'تحميل_صوت':'play','أغنية':'song','كلمات':'lyrics','كلمات_اغنية':'lyrics','ترجمة_أغنية':'lyrics','lyrics':'lyrics','فيديو':'video','تحميل_فيديو':'ytv','انستغرام':'insta','تيك_توك':'tiktok','فيسبوك':'facebook','تويتر':'twitter','ميديافاير':'mediafire','بنترست':'pinterest','بينترست':'pinterest','بينتيريست':'pinterest',
         'فتح_pdf':'pdfunlock','قفل_pdf':'pdflock','فتح_zip':'zipunlock','قفل_zip':'ziplock','نص_إلى_ملف':'txttofile','ملف_إلى_نص':'filetotxt','دمج_pdf':'pdfmerge','صورة_إلى_pdf':'img2pdf','pdf_إلى_صورة':'pdf2img','ضغط':'compress','حاسبة':'calc','اختر':'pick','اختار':'pick','ترجمة':'translate','قاموس':'dictionary','ويكيبيديا':'wiki',
         'استخراج_موقع':'extractweb','لقطة_موقع':'webss','معلومات_نطاق':'whois','فحص_ip':'ip','فحص_رقم':'phonelookup','تحقق_رقم':'phonelookup','فحص_الاتصال':'ping','مدة_التشغيل':'runtime','تنظيف_الرام':'cleanram','نظف_الرام':'cleanram','تنظيف_الذاكرة':'cleanram','إحصائيات':'stats','احصائيات':'stats','تذكير':'remind','ترميز':'base64','فك_الترميز':'decode64','بصمة':'hash','معرف':'uuid','كلمة_مرور':'password','رمز_qr':'qr','رابط_مختصر':'shortlink','غيت_هب':'github','تصفح':'browse','جوجل':'google','بحث':'google','google':'google',
         'القرآن':'quran','سورة':'surah','آية':'ayat','قائمة_السور':'surahlist','سور':'surahlist','صوت_القرآن':'quranaudio','حديث':'hadith','دعاء':'dua','تسبيح':'tasbeeh','أذكار':'adhkar','اذكار':'adhkar','مسابقة_دينية':'islamicquiz','مسابقة_اسلامية':'islamicquiz','اسئلة_دينية':'islamicquiz','أسئلة_دينية':'islamicquiz','قصص_الانبياء':'stories','قصص_الأنبياء':'stories','قصة':'story','السيرة':'seerah','سيرة':'seerah','مواقيت':'prayertime','مواقيت_الصلاة':'prayertime','أذان':'prayertime','اذان':'prayertime','رمضان':'ramadan','يس':'yasin','الملك':'mulk','الرحمن':'rahman','الكهف':'kahf','الواقعة':'waqiah','الإخلاص':'ikhlas','الفاتحة':'fatiha','الناس':'nas','الفلق':'falaq',
@@ -5479,8 +5501,19 @@ async function handleCommandsCore(sock, msg, sessionChatId, humanState) {
             const d = r.data?.result || r.data?.data;
             const video = d?.video || d?.play || d?.url;
             if (video) await sock.sendMessage(from, { video: { url: video }, caption: `✅ تيك توك\n${CONFIG.POWERED_BY}` }, { quoted: msg });
-            else await sendText(sock, from, '❌ فشل التحميل', msg);
-        } catch (e) { await sendText(sock, from, `❌ ${e.message}`, msg); }
+            else throw new Error('current tiktok empty');
+        } catch (e) {
+            try { await sendAtlasItems(sock, from, msg, await atlasDl.tiktok(q), 'تيك توك'); }
+            catch (e2) { await sendText(sock, from, '❌ فشل التحميل! استخدم رابط فيديو عام.', msg); }
+        }
+        return true;
+    }
+    if (command === 'pinterest' || command === 'pin') {
+        if (!q) { await sendText(sock, from, '❌ أرسل رابط بنترست\nمثال: .بنترست https://www.pinterest.com/pin/123/', msg); return true; }
+        try {
+            await react(sock, msg, '📥');
+            await sendAtlasItems(sock, from, msg, await atlasDl.pinterest(q), 'بنترست');
+        } catch (e) { await sendText(sock, from, '❌ فشل التحميل! استخدم رابط منشور عام.', msg); }
         return true;
     }
     if (command === 'facebook' || command === 'fb') {
